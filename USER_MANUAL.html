@@ -223,9 +223,8 @@
       (architecture, file locations, rules). Read this manual instead if you just want to know
       how to <em>use</em> the site.</li>
     <li><code>SESSION_LOG.md</code> — a diary of what was built/fixed in each work session, in order.</li>
-    <li><code>SETUP_GUIDE.md</code> — <strong>outdated.</strong> Still describes Green API and
-      CallMeBot, both removed long ago. Don't follow it for new setup; this manual and
-      <code>CLAUDE.md</code>'s Environment Variables section are current.</li>
+    <li><code>SETUP_GUIDE.md</code> — current step-by-step setup for the Telegram-powered store
+      (Supabase, Cloudinary, Gemini, Telegram bot/webhook, Vercel and optional contact vars).</li>
   </ul>
 
   <div class="toc">
@@ -322,9 +321,23 @@
     <li>In Telegram, tap the photo icon and <strong>select several photos at once</strong> (this creates what Telegram calls an "album" / "media group")</li>
     <li>Only ONE of the photos needs a caption — Telegram lets you add a caption to the whole album, usually on the first photo you select</li>
     <li>Send them all together</li>
-    <li>Wait a few seconds longer than for a single photo (the bot waits ~2 seconds after the last photo arrives to make sure it has them all) — then you get ONE confirmation message for ONE product, with all the photos attached</li>
+    <li>Wait a few seconds longer than for a single photo (the bot waits ~8 seconds after the last photo arrives to make sure it has them all) — then you get ONE confirmation message for ONE product, with all the photos attached</li>
     <li><strong>Important:</strong> put your price and description details in the caption. If a photo arrives without ever getting a caption attached to the album, the AI only has the photo to go on and may not catch the price.</li>
   </ol>
+
+  <p><strong>If a listing is incomplete (for example, no price):</strong></p>
+  <ol>
+    <li><strong>Reply directly to the original Telegram photo</strong> (the photo that created that product).</li>
+    <li>Send either a plain text reply such as <code>price 250000</code> / <code>250k</code>, or another photo with that caption.</li>
+    <li>The bot treats the reply as a continuation of that same product: it appends the new photo and applies the price/other edits to the original listing. It does <strong>not</strong> create a second product.</li>
+    <li>If it cannot find the original product, it tells you instead of creating a duplicate.</li>
+  </ol>
+
+  <div class="note">
+    Telegram photos are stored in Cloudinary in a folder named after the product and tagged
+    <code>telegram</code>, the product slug, and <code>store-listing</code>. Albums are staged first,
+    then moved into the product folder once the whole album is complete.
+  </div>
 
   <div class="warn">
     <strong>If you made a mistake (wrong price, name, etc.) after sending:</strong>
@@ -333,9 +346,10 @@
       <li><strong>Instead, send a brand new text message</strong> describing the fix. Examples:
         <code>price 165000</code>, <code>change the price to ₦165,000</code>,
         <code>update the name to Samsung Galaxy Buds Pro</code>, <code>change category to Electronics</code>.</li>
-      <li>This always applies to whichever product you listed <strong>most recently</strong> (regardless of whether it's still live, sold, or anything else).</li>
-      <li>The bot will ALWAYS reply — either confirming what it changed, or telling you it didn't understand and giving you an example of what to try. It is never silent.</li>
-      <li>If you need to fix something that ISN'T your most recent listing, use the <strong>Admin Dashboard → Edit</strong> instead (see Section 3).</li>
+      <li>A plain text message with no reply applies to whichever product you listed <strong>most recently</strong> (regardless of whether it's still live, sold, or anything else).</li>
+      <li>If you <strong>reply directly to a product's photo</strong>, the edit applies to that exact product, even if it isn't the most recent one.</li>
+      <li>The bot will ALWAYS reply — either confirming what it changed, or telling you it didn't understand and giving you an example of what to try.</li>
+      <li>If you don't have the original photo to reply to, use the <strong>Admin Dashboard → Edit</strong> instead (see Section 3).</li>
     </ul>
   </div>
 
@@ -404,6 +418,7 @@
 
   <h3>4.1 Browsing the storefront</h3>
   <ul>
+    <li><strong>Hero slider</strong> — the three most recently updated available products rotate at the top with dots, arrows and swipe support</li>
     <li><strong>Category filter</strong> — pills along the top: All, Fashion, Electronics, Food &amp; Drinks, Beauty, Home &amp; Living, Other</li>
     <li><strong>Live search</strong> — typing in the search box filters the grid as they type (no page reload), searching by product name</li>
     <li><strong>Dark mode toggle</strong> — a small sun/moon button in the header. Switches the whole site to a dark color theme. Their choice is remembered on their device for next time.</li>
@@ -411,10 +426,15 @@
 
   <h3>4.2 On a product page</h3>
   <ul>
+    <li><strong>FAIT Gadgets home button</strong> — a prominent green button at the top-left with a home icon. Tapping it returns the visitor to the homepage.</li>
     <li><strong>Photo gallery</strong> — large image with a thumbnail strip if there are multiple photos</li>
     <li><strong>Like</strong> (heart icon) and <strong>Save</strong> (bookmark icon) — these notify you (see Section 5)</li>
-    <li><strong>"Request to Buy"</strong> button — opens a form where the customer enters their name, phone number, and an optional message. Submitting this saves their contact details, notifies you immediately, and shows the customer a confirmation that you'll reach out</li>
+    <li><strong>"Request to Buy"</strong> button — opens a form where the customer enters their name, phone number, a WhatsApp/Call preference, and an optional message. Submitting this saves their contact details, notifies you immediately, and shows: <code>Seller will contact you on WhatsApp or call</code></li>
     <li><strong>Chat bubble icon</strong> — opens the Tawk.to live chat widget for general questions (separate from the Request to Buy flow)</li>
+    <li><strong>Reveal phone number</strong> / <strong>Chat on WhatsApp</strong> — shown when the seller contact variables are set</li>
+    <li><strong>Share buttons</strong> — Facebook, X, copy link and native share</li>
+    <li><strong>Delivery and Logistics Policy</strong> / <strong>Return Policy</strong> — links open dialogs with the full policy text</li>
+    <li><strong>Similar products</strong> — same-category suggestions at the bottom, falling back to recent products</li>
     <li><strong>SOLD overlay</strong> — if you've marked the item sold, the page still works (doesn't 404) but shows a "This item has been sold" message instead of the buy button</li>
   </ul>
 
@@ -435,6 +455,7 @@
     <tr><td>Someone submits a "Request to Buy"</td><td>Telegram message</td><td>Includes buyer's name, phone, and optional message</td></tr>
     <tr><td>Someone marks SOLD via Telegram</td><td>Telegram message</td><td>Confirms which product</td></tr>
     <tr><td>Someone sends a free-text edit instruction</td><td>Telegram message</td><td>Confirms the change, or explains it didn't understand</td></tr>
+    <tr><td>Someone replies with a photo to finish an incomplete listing</td><td>Telegram message</td><td>Confirms the photo and price were merged into the original product</td></tr>
   </table>
   <p>Views (just looking at a product) are never notified — only likes, saves, and buy requests.</p>
 
@@ -462,7 +483,9 @@
     <tr><td><code>CLOUDINARY_CLOUD_NAME</code>, <code>CLOUDINARY_API_KEY</code>, <code>CLOUDINARY_API_SECRET</code></td><td>Photo storage</td></tr>
     <tr><td><code>GEMINI_API_KEY</code></td><td>AI photo/text reading</td></tr>
     <tr><td><code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code></td><td>The Telegram bot's identity and where it sends you every notification</td></tr>
-    <tr><td><code>NEXT_PUBLIC_STORE_NAME</code></td><td>Shown as the site title</td></tr>
+    <tr><td><code>TELEGRAM_WEBHOOK_SECRET</code></td><td>Secret token that proves webhook requests really came from Telegram; must match the <code>secret_token</code> used in <code>setWebhook</code> and the Vercel env value</td></tr>
+    <tr><td><code>NEXT_PUBLIC_SELLER_PHONE</code>, <code>NEXT_PUBLIC_SELLER_WHATSAPP</code>, <code>NEXT_PUBLIC_SELLER_ADDRESS</code>, <code>NEXT_PUBLIC_SELLER_HOURS</code></td><td>Optional product-page contact details (phone reveal, <code>wa.me</code> link, address/hours). Leave blank to hide them.</td></tr>
+    <tr><td><code>NEXT_PUBLIC_STORE_NAME</code></td><td>Shown as the site title and the prominent home button on product pages</td></tr>
     <tr><td><code>NEXT_PUBLIC_SITE_URL</code></td><td>Used to build links sent in notifications</td></tr>
     <tr><td><code>NEXT_PUBLIC_TAWKTO_ID</code></td><td>Connects the live chat widget to your Tawk.to account</td></tr>
     <tr><td><code>ADMIN_PASSWORD</code></td><td>The password for <code>/admin</code></td></tr>
@@ -479,10 +502,11 @@
   <table>
     <tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr>
     <tr><td>Admin password "wrong" locally, but you're sure it's right</td><td>A <code>#</code> in the password got truncated by the local env loader</td><td>Quote the value in <code>.env.local</code>: <code>ADMIN_PASSWORD="yourpass#123"</code>, restart <code>npm run dev</code></td></tr>
-    <tr><td>One Telegram album created several separate products</td><td>You're on an old deploy from before the album fix</td><td>Make sure <code>schema.sql</code> was run in Supabase (adds <code>telegram_media_groups</code> table) and the latest code is deployed</td></tr>
+    <tr><td>One Telegram album created several separate products</td><td>Old deploy, or the album debounce was interrupted</td><td>Make sure <code>schema.sql</code> was run in Supabase (adds <code>telegram_media_groups</code>) and the latest code is deployed; the bot waits ~8s after the last photo</td></tr>
+    <tr><td>Replying with a price created a second product</td><td>Old deploy from before the reply-merge fix, or the reply was sent as a fresh message instead of a reply</td><td>Deploy the latest code, run <code>schema.sql</code> (adds <code>append_product_image()</code>), and reply directly to the original photo</td></tr>
     <tr><td>Edited a Telegram caption and nothing changed</td><td>Telegram doesn't notify the bot about edits at all</td><td>Send a brand-new text message instead, e.g. <code>price 165000</code></td></tr>
     <tr><td>Sent a text message to the bot and nothing happened</td><td>Old code, or Gemini genuinely couldn't understand the message</td><td>Update to latest code; rephrase more explicitly, e.g. <code>change the price to 50000</code></td></tr>
-    <tr><td>A product shows "Ask for price" / no price</td><td>AI couldn't find a price in the photo or caption</td><td>Send a Telegram text edit (<code>price 50000</code>) or use Admin → Edit</td></tr>
+    <tr><td>A product shows "Ask for price" / no price</td><td>AI couldn't find a price in the photo or caption</td><td>Reply directly to that product's Telegram photo with <code>price 50000</code> / <code>50k</code>, send a plain text edit, or use Admin → Edit</td></tr>
     <tr><td>New product doesn't appear on the storefront</td><td>Could be saved as Draft, not Published</td><td>Check Admin Dashboard → Drafts tab; Publish it if found there</td></tr>
     <tr><td>Photos won't upload from Admin or Telegram</td><td>Cloudinary credentials wrong/expired, or file too large</td><td>Check Cloudinary dashboard is active; re-check <code>CLOUDINARY_*</code> env vars</td></tr>
     <tr><td>AI fields come back empty or wrong on every upload</td><td>Gemini API key invalid/expired, or rate-limited</td><td>Check aistudio.google.com for key status; form still lets you fill fields manually if AI fails</td></tr>
@@ -567,7 +591,8 @@ vercel whoami                    # often wrong — known unresolved issue, ignor
   <table>
     <tr><th>I want to...</th><th>Do this</th></tr>
     <tr><td>List a new product</td><td>Send a photo (or several at once) to the Telegram bot, with a caption including the price</td></tr>
-    <tr><td>Fix a price/name/description I got wrong</td><td>Send a NEW text message to the bot, e.g. <code>price 50000</code></td></tr>
+    <tr><td>Fix a price/name/description I got wrong</td><td>Reply directly to that product's Telegram photo with the fix (e.g. <code>price 50000</code>), or send a NEW text message to edit your most recent listing</td></tr>
+    <tr><td>Finish a listing that had no price</td><td>Reply to its original Telegram photo with <code>price 50000</code> / <code>50k</code>, or with another photo carrying that caption</td></tr>
     <tr><td>Mark something sold</td><td>Send <code>SOLD</code> to the bot</td></tr>
     <tr><td>See everything I've listed</td><td>Go to <code>/admin/dashboard</code></td></tr>
     <tr><td>Carefully review before publishing</td><td>Use <code>/admin/products/new</code> → Save as Draft → review → Publish later</td></tr>
@@ -578,7 +603,7 @@ vercel whoami                    # often wrong — known unresolved issue, ignor
     <tr><td>Switch the site to dark mode</td><td>Tap the sun/moon icon in the header (works for you AND customers, separately)</td></tr>
   </table>
 
-  <footer>FAIT Gadgets E-Store — User Manual · Updated 2026-06-26 (Session 9 — Meta WhatsApp Cloud API removed)</footer>
+  <footer>FAIT Gadgets E-Store — User Manual · Updated 2026-11-25 (Session 14 — reply-photo merge, Cloudinary tags, full delivery policy, simplified contact actions)</footer>
 
 </div>
 </body>

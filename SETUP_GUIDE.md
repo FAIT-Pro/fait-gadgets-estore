@@ -1,7 +1,10 @@
-# WhatsApp E-Store · Complete Setup Guide
+# FAIT Gadgets E-Store · Complete Setup Guide (Telegram-powered)
 
 Follow these steps IN ORDER. Each section tells you exactly what to do
 and what to copy into your `.env.local` file.
+
+The store no longer uses Green API, CallMeBot, or the Meta WhatsApp Cloud API.
+Telegram is the listing channel AND the seller-notification channel.
 
 ---
 
@@ -59,8 +62,12 @@ stores your products, and never goes down.
    - Click **New Query**
    - Open the file `schema.sql` from your project folder
    - Copy ALL of its contents and paste into the SQL editor
-   - Click the **Run** button (green triangle)
-   - You should see "Success. No rows returned"
+    - Click the **Run** button (green triangle)
+    - You should see "Success. No rows returned"
+    - It is safe to re-run the full file after updates. It creates the tables, the album table
+      (`telegram_media_groups`), and the RPC functions `append_telegram_media_group()` and
+      `append_product_image()` used by Telegram merges.
+
 
 ---
 
@@ -75,6 +82,10 @@ Cloudinary stores your product photos and serves them fast worldwide.
    - **API Key** → `CLOUDINARY_API_KEY`
    - **API Secret** → `CLOUDINARY_API_SECRET`
 4. That's it! You get 25GB storage for free.
+5. Telegram product photos are automatically uploaded into a folder named after the product
+   (`estore-products/<product-name>/`) and tagged `telegram`, the product slug, and `store-listing`.
+   Album photos are staged in `estore-products/_incoming/` while they arrive, then moved into the
+   final product folder.
 
 ---
 
@@ -93,50 +104,48 @@ For a small store this is essentially unlimited.
 
 ---
 
-## STEP 4 — Green API (WhatsApp Bot) · FREE
+## STEP 4 — Telegram Bot (listing + ALL seller notifications) · FREE
 
-Green API connects a WhatsApp number to your system.
-When you forward a product image to this number, it triggers your bot.
+Telegram replaced the old Green API / CallMeBot / Meta WhatsApp setup.
+There is **no second SIM**, **no QR code**, and **no business verification**.
 
-**Important:** You need a second SIM / phone number for this.
-It can be a cheap data-only SIM. You'll install WhatsApp on it.
+1. Open Telegram and find **@BotFather**
+2. Send `/newbot`, choose a name (e.g. `FAIT Gadgets Bot`) and a username
+3. Copy the token BotFather gives you → this is `TELEGRAM_BOT_TOKEN`
+4. Message **@userinfobot** from the Telegram account that will control the store.
+   Copy your chat ID → this is `TELEGRAM_CHAT_ID`
+5. Make a long random string (letters/numbers) → this is `TELEGRAM_WEBHOOK_SECRET`.
+   Keep it private; the site uses it to reject fake webhook requests.
+6. Only messages from `TELEGRAM_CHAT_ID` are accepted, so strangers who find the bot
+   cannot list, edit, or mark products sold.
 
-1. Go to: https://console.green-api.com
-2. Click **Sign Up** and verify your email
-3. Click **Create Instance** (choose FREE plan)
-4. On your instance page, click **Scan QR Code**
-5. Open WhatsApp on the SECOND number/phone and scan the QR code
-   (just like setting up WhatsApp Web)
-6. Once connected, copy:
-   - **idInstance** → this is your `GREEN_API_INSTANCE`
-   - **apiTokenInstance** → this is your `GREEN_API_TOKEN`
+After deployment (Step 7), register the webhook once:
 
-7. After deployment (Step 7), come back here and set your webhook URL:
-   - Go to your instance → **Settings** → **Notifications**
-   - Enable: **Incoming messages**
-   - Set Webhook URL: `https://YOUR-SITE.vercel.app/api/webhook`
+```
+curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook?url=https://YOUR-SITE.vercel.app/api/telegram&secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+```
+
+Check it with:
+
+```
+curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
+```
+
+The URL should be your `/api/telegram` endpoint and `pending_update_count` should be `0`.
+If the bot token or webhook secret changes, run `setWebhook` again.
 
 ---
 
-## STEP 5 — CallMeBot (WhatsApp Notifications to You) · FREE
+## STEP 5 — Storefront contact details · OPTIONAL
 
-CallMeBot lets the system send messages to YOUR personal WhatsApp number.
+These are normal public values shown on product pages. Leave any blank to hide that part.
 
-1. Save this contact on your phone:
-   - Name: `CallMeBot`
-   - Number: `+34 644 49 78 62`
+- `NEXT_PUBLIC_SELLER_PHONE` — e.g. `+2348061563148` (phone reveal + `tel:` link)
+- `NEXT_PUBLIC_SELLER_WHATSAPP` — digits only, e.g. `2348061563148` (`wa.me` chat link)
+- `NEXT_PUBLIC_SELLER_ADDRESS` — e.g. `Andre Adeniyi Jones Estate Market, Ikeja, Lagos State`
+- `NEXT_PUBLIC_SELLER_HOURS` — e.g. `9am to 6pm, Monday to Saturday at physical store`
 
-2. Send this exact message to that contact on WhatsApp:
-   ```
-   I allow callmebot to send me messages
-   ```
-
-3. You'll receive a reply with your API key in a few minutes.
-   It looks like: `Your APIKEY is 123456`
-
-4. Copy that number → this is your `CALLMEBOT_API_KEY`
-5. Your own WhatsApp number (with country code, no +) → `SELLER_PHONE`
-   Example: Nigerian number 0801 234 5678 → write `2348012345678`
+The WhatsApp button is just a normal `wa.me` web link — it does not use Meta's API.
 
 ---
 
@@ -160,6 +169,10 @@ You reply from the Tawk.to phone app — it feels just like WhatsApp.
 ## STEP 7 — Vercel (Hosting) · FREE
 
 Vercel will host your store on the internet for free.
+
+If this project is already connected to Vercel through GitHub, you can skip the CLI entirely:
+just `git push` to `main` and Vercel auto-deploys. The CLI sometimes logs into the wrong account
+on this computer, so the GitHub integration is the safer route.
 
 1. Go to: https://vercel.com and click **Sign Up**
    (Sign up with GitHub — it's the easiest option)
@@ -210,15 +223,23 @@ CLOUDINARY_CLOUD_NAME=            (from Step 2)
 CLOUDINARY_API_KEY=               (from Step 2)
 CLOUDINARY_API_SECRET=            (from Step 2)
 GEMINI_API_KEY=                   (from Step 3)
-GREEN_API_INSTANCE=               (from Step 4)
-GREEN_API_TOKEN=                  (from Step 4)
-SELLER_PHONE=                     (from Step 5)
-CALLMEBOT_API_KEY=                (from Step 5)
-NEXT_PUBLIC_STORE_NAME=My Store   (change to your store name)
+TELEGRAM_BOT_TOKEN=               (from Step 4)
+TELEGRAM_CHAT_ID=                 (from Step 4)
+TELEGRAM_WEBHOOK_SECRET=          (from Step 4 — must match Vercel and setWebhook)
+NEXT_PUBLIC_STORE_NAME=FAIT Gadgets
 NEXT_PUBLIC_SITE_URL=             (from Step 7)
 NEXT_PUBLIC_TAWKTO_ID=            (from Step 6)
-WEBHOOK_SECRET=anything-random    (just make something up)
+ADMIN_PASSWORD=                   (your /admin password; quote it if it contains #)
+
+# Optional storefront contact details (Step 5)
+NEXT_PUBLIC_SELLER_PHONE=
+NEXT_PUBLIC_SELLER_WHATSAPP=
+NEXT_PUBLIC_SELLER_ADDRESS=
+NEXT_PUBLIC_SELLER_HOURS=
 ```
+
+`GREEN_API_INSTANCE`, `GREEN_API_TOKEN`, `CALLMEBOT_API_KEY`, `SELLER_PHONE`, and the old
+`WEBHOOK_SECRET` are no longer used — do not re-add them.
 
 **To test locally** (on your computer before deploying):
 ```
@@ -230,32 +251,44 @@ Then open: http://localhost:3000
 
 ## STEP 9 — Test the full flow!
 
-1. Open WhatsApp on your personal phone
-2. Forward any product image to the second number (your bot number)
-3. Add a caption like: "Red leather handbag ₦8,500"
-4. Wait 15–30 seconds
-5. Check your store at https://YOUR-SITE.vercel.app
+1. Open Telegram and message your bot
+2. Send a product photo with a caption like: "Red leather handbag ₦8,500"
+3. Wait a few seconds
+4. Check your store at https://YOUR-SITE.vercel.app
    → The product should appear!
-6. You should also receive a WhatsApp notification confirming the listing.
+5. You should also receive a Telegram confirmation in the same chat.
+
+Test a reply too:
+
+1. Send a photo **without** a price
+2. Reply directly to that photo with another photo whose caption says `price 250000`
+   (or send a plain text reply `price 250000`)
+3. The bot should update that same product, not create a second one.
 
 ---
 
 ## Day-to-day usage
 
 **To list a product:**
-1. Post on your WhatsApp Status as normal
-2. Forward the same post to your bot number
+1. Send a photo (or several photos at once) to your Telegram bot
+2. Add the price in the caption when you can
 3. Product appears on your store automatically ✅
-4. You receive a WhatsApp confirmation ✅
+4. You receive a Telegram confirmation ✅
+
+**If you forgot the price:**
+1. Reply directly to that original Telegram photo
+2. Send either a text like `price 250000` / `250k`, or another photo with that caption
+3. The reply is merged into the same product — no duplicate listing ✅
 
 **To mark a product as SOLD:**
-1. Send the text "SOLD" to your bot number
-2. It will mark your most recently listed item as sold ✅
+1. Send the text `SOLD` to your Telegram bot
+2. It will mark your most recently listed available item as sold ✅
 
 **To reply to customer enquiries:**
 - Open the Tawk.to app on your phone
 - Reply just like WhatsApp
 - Your reply appears instantly on the website for the visitor ✅
+- Buy requests also arrive as Telegram notifications with the buyer's name, phone and preference ✅
 
 ---
 

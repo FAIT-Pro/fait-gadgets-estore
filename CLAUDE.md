@@ -3,7 +3,7 @@
 This file tells Claude Code everything it needs to know about this project.
 Read this fully before making any changes.
 
-**Last verified:** 2026-11-25 (360° audit fixes + Session 12 storefront hero/contact actions + Session 13 reply-photo merge and Cloudinary tags + Session 14 full delivery policy and clearer navigation; Telegram webhook authenticated, exposed secrets redacted, Vercel env vars confirmed; see `SECRET_ROTATION_CHECKLIST.md`)
+**Last verified:** 2026-11-25 (360° audit fixes + Session 12 storefront hero/contact actions + Session 13 reply-photo merge and Cloudinary tags + Session 14 full delivery policy and clearer navigation + Session 15 documentation refresh; Telegram webhook authenticated, exposed secrets redacted, Vercel env vars confirmed; see `SECRET_ROTATION_CHECKLIST.md`)
 
 ---
 
@@ -52,9 +52,9 @@ Both channels use the same Gemini + Cloudinary + Supabase pipeline.
 | Language | TypeScript | Type safety throughout |
 | Styling | Tailwind CSS | Utility-first, no separate CSS files needed |
 | Database | Supabase (PostgreSQL) | Free tier, real-time, row-level security |
-| Image storage | Cloudinary | Free CDN, auto-optimization |
+| Image storage | Cloudinary | Free CDN, auto-optimization; Telegram assets grouped by product name and tagged |
 | AI processing | Google Gemini 2.5 Flash | Reads image + caption/text → structured product data or edit instructions |
-| Telegram bot | Telegram Bot API | LIVE ✅ — listing (Session 7), multi-photo albums + free-text edits (Session 8) |
+| Telegram bot | Telegram Bot API | LIVE ✅ — listing (Session 7), multi-photo albums + free-text edits (Session 8), reply-photo merge (Session 13) |
 | Seller notifications | Telegram Bot API | LIVE ✅ (Session 9) — new listing, like, save, enquiry, SOLD, edit confirmation, ALL via Telegram. Meta WhatsApp Cloud API fully removed. |
 | Live chat | Tawk.to | Widget on storefront — CONFIGURED ✅ (NEXT_PUBLIC_TAWKTO_ID set) |
 | Hosting | Vercel | Free, deploys automatically from Git |
@@ -69,7 +69,7 @@ estore/
 ├── CLAUDE.md               ← YOU ARE HERE
 ├── SESSION_LOG.md          ← Session-by-session change log
 ├── SETUP_GUIDE.md          ← Step-by-step account setup for the owner
-├── schema.sql              ← Run once in Supabase SQL Editor to create tables
+├── schema.sql              ← Run/re-run in Supabase SQL Editor; idempotent, includes append_product_image()
 ├── .env.example            ← Template for all environment variables
 ├── .env.local              ← Owner's actual secrets (never commit this)
 │
@@ -84,10 +84,10 @@ estore/
 │   │                          Also exports Product, Interaction TypeScript types
 │   ├── gemini.ts           ← Calls Gemini 2.5 Flash via REST API (NOT the SDK)
 │   │                          extractProductInfo() returns: { name, description, price, currency, category }
-│   │                          interpretEditCommands() returns: { edits: [...] } from free-text edits (multiple fields, reply-aware since Session 10)
+│   │                          interpretEditCommands() returns: { edits: [...] } from free-text edits (multiple fields, reply-aware since Session 10, bare prices incl. 250k since Session 13)
 │   ├── cloudinary.ts       ← Uploads image URL or base64 dataUri → returns CDN URL
-│   │                          Telegram assets grouped into estore-products/<product-name>/
-│   │                          Exposes productAssetFolder(), telegramAssetName(), renameProductImage()
+│   │                          Telegram assets grouped into estore-products/<product-name>/ and tagged
+│   │                          Exposes productAssetFolder(), telegramAssetName(), telegramAssetTags(), renameProductImage()
 │   ├── telegram.ts         ← Telegram bot helpers + ALL seller notifications (added Session 7,
 │   │                          absorbed Meta's notification role in Session 9 when lib/notify.ts
 │   │                          was deleted entirely)
@@ -109,6 +109,7 @@ estore/
 │   ├── product/
 │   │   └── [id]/
 │   │       └── page.tsx    ← Individual product page: ImageGallery, description, EnquireButton
+│   │                          Prominent branded home button, seller info, similar products, policy dialogs
 │   │                          Uses supabaseAdmin — sold products show SOLD overlay ✅
 │   │                          revalidate = 600 (on-demand revalidation fires on status changes)
 │   │
@@ -146,7 +147,9 @@ estore/
 │       │                      → Supabase insert (status: 'available') → sendTelegramMessage() confirmation
 │       │                      Multi-photo album (message.media_group_id set, Session 8) →
 │       │                      handleAlbumPhoto() stages each photo in telegram_media_groups,
-│       │                      debounces 2s, merges into ONE product once the album finishes arriving
+│       │                      debounces 8s, merges into ONE product once the album finishes arriving
+│       │                      Photo reply (Session 13) → handleReplyPhoto() merges the new photo +
+│       │                      caption edits into the replied-to product; append_product_image() RPC
 │       │                      Always returns HTTP 200, never throws back to the platform
 │       │                      export const maxDuration = 60 (debounce wait + Gemini exceeds the 10s default)
 │       │                      Other text → interpretEditCommands() edits the replied-to product (or latest if no reply)
@@ -181,7 +184,7 @@ estore/
     │                          inside it (Session 9 fix — see Rule 16: nested <button> inside <a>
     │                          made taps unreliable on mobile)
     ├── HeroSlider.tsx      ← Homepage slider: 3 most recently updated products, swipe/dots/arrows
-    ├── EnquireButton.tsx   ← Request to Buy + callback + Tawk chat + phone reveal + WhatsApp link
+    ├── EnquireButton.tsx   ← Request to Buy + Tawk chat + phone reveal + WhatsApp link + Share buttons
     ├── BuyRequestModal.tsx ← Bottom-sheet modal: name, phone, WhatsApp/Call preference, message
     │                          Submits to /api/enquire → success confirmation shown
     ├── ShareButtons.tsx    ← Facebook / X / copy link / native share buttons
@@ -198,8 +201,9 @@ estore/
 
 ## Database Schema (Supabase)
 
-**Important:** Run `schema.sql` in Supabase → SQL Editor to create all tables.
-Each session adds new tables/columns — always run the full file (all statements use IF NOT EXISTS).
+**Important:** Run `schema.sql` in Supabase → SQL Editor to create all tables and RPC functions.
+Each session adds new tables/columns/functions — always run the full file (all statements use IF NOT EXISTS).
+It includes `append_telegram_media_group()` for albums and `append_product_image()` for reply-photo merges.
 
 ### Table: `products`
 | Column | Type | Notes |
@@ -269,7 +273,7 @@ Joins products with interaction counts. Use for analytics:
 All required. See `.env.example` for the full list with comments.
 Never commit `.env.local` — it contains secrets.
 
-### Current `.env.local` status (as of 2026-06-26, Session 9 — Meta vars removed)
+### Current `.env.local` status (as of 2026-11-25, Sessions 12–14 — Meta vars removed)
 
 ```
 # ── SUPABASE ──────────────────────────────────────────
@@ -638,16 +642,17 @@ Re-run this if the bot token changes or the webhook needs resetting. Check regis
 | Mark product sold | Dashboard → Mark Sold button on the product row |
 | Edit a product | Dashboard → Edit button → full edit page → Save |
 
-## Seller Commands (live — via Telegram bot, Session 7; free-text edits added Session 8)
+## Seller Commands (live — via Telegram bot, Session 7; free-text edits Session 8; reply-photo merge Session 13)
 
 | Message sent to Telegram bot | What happens |
 |---|---|
 | Any image (with or without caption) | Product listed on store immediately (auto-published, `status: 'available'`), Telegram confirmation sent back |
 | Several images at once (an album) | Merged into ONE product with all photos attached (Session 8 fix — see Rule 13) |
 | Text: `SOLD` | Most recently listed available product marked as sold |
-| Any other text, e.g. `price 165000`, `change the name to...` | Interpreted by Gemini as an edit instruction for the MOST RECENTLY LISTED product (any status). Replies with a confirmation, or "didn't understand" if it's not an edit instruction — never silent. See Rule 15. |
+| Any other text, e.g. `price 165000`, `250k`, `change the name to...` | Interpreted by Gemini as an edit instruction for the MOST RECENTLY LISTED product (any status). Replies with a confirmation, or "didn't understand" if it's not an edit instruction — never silent. See Rule 15. |
+| Reply to an earlier photo with another photo (optionally with a price caption) | Merged into THAT original product instead of creating a new listing: new photo appended to the same Cloudinary folder and caption edits applied. If the original can't be found, the bot says so and creates nothing. See Rule 19. |
 
-**Important:** editing a Telegram message (e.g. editing the caption after sending) does **not** trigger this webhook at all — Telegram delivers that as `update.edited_message`, which is explicitly ignored. Sending a **new** text message is the only way to correct a listing after the fact.
+**Important:** editing a Telegram message (e.g. editing the caption after sending) does **not** trigger this webhook at all — Telegram delivers that as `update.edited_message`, which is explicitly ignored. Send a **new** text message or a **photo reply** to correct/complete a listing after the fact.
 
 ---
 
@@ -659,7 +664,7 @@ Re-run this if the bot token changes or the webhook needs resetting. Check regis
 - [x] **Dedicated product edit page** at `/admin/products/[id]/edit` — full page, mobile-friendly
 - [x] ~~WhatsApp webhook — Meta Cloud API~~ — REMOVED Session 9, see "What This Project Is"
 - [x] Gemini 2.5 Flash AI pipeline (image + caption → product name/description/price/category)
-- [x] Cloudinary upload pipeline (image → base64 → Cloudinary CDN URL)
+- [x] Cloudinary upload pipeline (image → base64 → Cloudinary CDN URL); Telegram assets are grouped into product-named folders and tagged `telegram`, product slug and `store-listing`
 - [x] ~~Seller notifications via Meta Cloud API~~ — REMOVED Session 9, replaced by Telegram (all of new listing, like, save, enquiry, SOLD, edit confirmation)
 - [x] **On-demand revalidation** — storefront updates immediately on every admin publish/edit/delete
 - [x] Visitor interaction tracking (view/like/save/enquiry stored in Supabase)

@@ -845,12 +845,12 @@ You need a second SIM/phone number with WhatsApp installed for the bot.
 <div class="turn user">
   <div class="label">Felix</div>
   <div class="bubble">IDINSTANCE: 7107620081
-API TOKEN: 28fc2e54efe64fccb474f0187a5d1104de7a0049babc49fa8d</div>
+API TOKEN: [REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]</div>
 </div>
 
 <div class="turn assistant">
   <div class="label">Claude</div>
-  <div class="bubble"><em>[Updated .env.local — GREEN_API_INSTANCE=7107620081, GREEN_API_TOKEN=28fc2e54efe64fccb474f0187a5d1104de7a0049babc49fa8d]</em>
+  <div class="bubble"><em>[Updated .env.local — GREEN_API_INSTANCE=7107620081, GREEN_API_TOKEN=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]]</em>
 
 Done. Step 5 — CallMeBot: send "I allow callmebot to send me messages" to +34 644 49 78 62 on WhatsApp.</div>
 </div>
@@ -2077,7 +2077,7 @@ What choice?</div>
 <!-- ═══════════════════════════════════════════════════════════════ -->
 <div class="turn user">
   <div class="label">Felix</div>
-  <div class="bubble">[Shared screenshot: Step 1 with all credentials visible — Test number: +1 (555) 637-0351, Phone Number ID: 1132807136580749, WhatsApp Business Account ID: 15720796582561044, Access token: EAAW43M5ZBEvIBR...ZCRMZD (truncated)]
+  <div class="bubble">[Shared screenshot: Step 1 with all credentials visible — Test number: +1 (555) 637-0351, Phone Number ID: 1132807136580749, WhatsApp Business Account ID: 15720796582561044, Access token: [REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md] (truncated)]
 
 Here</div>
 </div>
@@ -2096,7 +2096,7 @@ Access token is visible but truncated. Click <strong>"Generate token"</strong> b
 <!-- ═══════════════════════════════════════════════════════════════ -->
 <div class="turn user">
   <div class="label">Felix</div>
-  <div class="bubble">Here is permanent token: EAAW43M5ZBEvIBRUzYltFOQMOPstRWUVAFOp91zcD8flzZCnkhqxEXq1R7kwyLSYypFq9AAFZApVwfNw1R2XptM2WzVwKzFRa7pQ4a1lw0G9xTIWtgdKRMRMpAjHVi9e2ZApgZAiEvtR180cx5QspF5dsBpFNKnzCagiFhn6IaHL4fbZBD5Rawlx3XYzjYypQZDZD</div>
+  <div class="bubble">Here is permanent token: [REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]</div>
 </div>
 
 <div class="turn assistant">
@@ -2105,13 +2105,13 @@ Access token is visible but truncated. Click <strong>"Generate token"</strong> b
 
 <div class="file-label">.env.local — updated</div>
 <pre><code># ── META WHATSAPP CLOUD API ──────────────────────────────────────────
-META_ACCESS_TOKEN=EAAW43M5ZBEvIBRUzYltFOQMOPstRWUVAFOp91zcD8flzZCnkhqxEXq1R7kwyLSYypFq9AAFZApVwfNw1R2XptM2WzVwKzFRa7pQ4a1lw0G9xTIWtgdKRMRMpAjHVi9e2ZApgZAiEvtR180cx5QspF5dsBpFNKnzCagiFhn6IaHL4fbZBD5Rawlx3XYzjYypQZDZD
+META_ACCESS_TOKEN=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]
 META_PHONE_NUMBER_ID=1132807136580749
 META_WABA_ID=15720796582561044
-META_WEBHOOK_VERIFY_TOKEN=fait-gadgets-webhook-2026
+META_WEBHOOK_VERIFY_TOKEN=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]
 # GREEN API (no longer used — replaced by Meta Cloud API)
 # GREEN_API_INSTANCE=7107620081
-# GREEN_API_TOKEN=28fc2e54efe64fccb474f0187a5d1104de7a0049babc49fa8d</code></pre>
+# GREEN_API_TOKEN=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]</code></pre>
 
 <div class="file-label">app/api/webhook/route.ts — COMPLETE REWRITE for Meta Cloud API</div>
 <pre><code>// ── app/api/webhook/route.ts ───────────────────────────────────────────────────
@@ -2393,7 +2393,7 @@ export async function extractProductInfo(
 
 <pre><code># Added 4 Meta env vars to Vercel production:
 vercel env add META_ACCESS_TOKEN production \
-  --value "EAAW43M5ZBEvIBRUzYltFOQMOPstRWUVAFOp91zcD8flzZCnkhqxEXq1R7kwyLSYypFq9AAFZApVwfNw1R2XptM2WzVwKzFRa7pQ4a1lw0G9xTIWtgdKRMRMpAjHVi9e2ZApgZAiEvtR180cx5QspF5dsBpFNKnzCagiFhn6IaHL4fbZBD5Rawlx3XYzjYypQZDZD" --yes
+  --value "[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]" --yes
 # → Added Environment Variable META_ACCESS_TOKEN to Project fait-gadgets-estore
 
 vercel env add META_PHONE_NUMBER_ID production --value "1132807136580749" --yes
@@ -2402,7 +2402,7 @@ vercel env add META_PHONE_NUMBER_ID production --value "1132807136580749" --yes
 vercel env add META_WABA_ID production --value "15720796582561044" --yes
 # → Added Environment Variable META_WABA_ID to Project fait-gadgets-estore
 
-vercel env add META_WEBHOOK_VERIFY_TOKEN production --value "fait-gadgets-webhook-2026" --yes
+vercel env add META_WEBHOOK_VERIFY_TOKEN production --value "[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]" --yes
 # → Added Environment Variable META_WEBHOOK_VERIFY_TOKEN to Project fait-gadgets-estore
 
 vercel --prod --yes
@@ -2413,7 +2413,7 @@ vercel --prod --yes
 Deployed. Now register the webhook in Meta. Go to WhatsApp → Configuration in the left sidebar. Set:
 <ul>
 <li><strong>Callback URL:</strong> <code>https://fait-gadgets-estore.vercel.app/api/webhook</code></li>
-<li><strong>Verify token:</strong> <code>fait-gadgets-webhook-2026</code></li>
+<li><strong>Verify token:</strong> <code>[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]</code></li>
 <li>Click <strong>Verify and Save</strong></li>
 <li>Then subscribe to the <strong>messages</strong> field</li>
 </ul></div>
@@ -2431,7 +2431,7 @@ Deployed. Now register the webhook in Meta. Go to WhatsApp → Configuration in 
   <div class="label">Claude</div>
   <div class="bubble">Webhook verified and saved. I can see Step 2 with three items already completed — including "Add payment" which was unexpected progress.
 
-I can also see <strong>"Step 1: Generate permanent token"</strong> is right there on screen. The initial access token we captured (EAAW43M5ZBEvIBRQf3Jipz0DX...) is temporary and expires in 24 hours. We need a permanent System User token instead.
+I can also see <strong>"Step 1: Generate permanent token"</strong> is right there on screen. The initial access token we captured ([REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]) is temporary and expires in 24 hours. We need a permanent System User token instead.
 
 Click the blue <strong>"Generate permanent token"</strong> button. Copy the full token that appears in the field and paste it here — I'll update both <code>.env.local</code> and Vercel immediately.</div>
 </div>
@@ -2439,7 +2439,7 @@ Click the blue <strong>"Generate permanent token"</strong> button. Copy the full
 <!-- ═══════════════════════════════════════════════════════════════ -->
 <div class="turn user">
   <div class="label">Felix</div>
-  <div class="bubble">Here is permanent token: EAAW43M5ZBEvIBRUzYltFOQMOPstRWUVAFOp91zcD8flzZCnkhqxEXq1R7kwyLSYypFq9AAFZApVwfNw1R2XptM2WzVwKzFRa7pQ4a1lw0G9xTIWtgdKRMRMpAjHVi9e2ZApgZAiEvtR180cx5QspF5dsBpFNKnzCagiFhn6IaHL4fbZBD5Rawlx3XYzjYypQZDZD</div>
+  <div class="bubble">Here is permanent token: [REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]</div>
 </div>
 
 <div class="turn assistant">
@@ -2455,7 +2455,7 @@ vercel env rm META_ACCESS_TOKEN production --yes
 
 # Add permanent token to Vercel:
 vercel env add META_ACCESS_TOKEN production \
-  --value "EAAW43M5ZBEvIBRUzYltFOQMOPstRWUVAFOp91zcD8flzZCnkhqxEXq1R7kwyLSYypFq9AAFZApVwfNw1R2XptM2WzVwKzFRa7pQ4a1lw0G9xTIWtgdKRMRMpAjHVi9e2ZApgZAiEvtR180cx5QspF5dsBpFNKnzCagiFhn6IaHL4fbZBD5Rawlx3XYzjYypQZDZD" --yes
+  --value "[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]" --yes
 # → Added Environment Variable META_ACCESS_TOKEN to Project fait-gadgets-estore
 
 # Deploy with permanent token active:
@@ -2671,7 +2671,7 @@ Remember to go through: "WhatsApp-Estore - Claude Dev Session (14_05_2026).html"
 
     <p><strong>Item 2 — New env vars in .env.local</strong><br/>
     Status: ✅ All present and correct.<br/>
-    Confirmed in .env.local: META_ACCESS_TOKEN — permanent token ✅, META_PHONE_NUMBER_ID=1132807136580749 ✅, META_WABA_ID=15720796582561044 ✅, META_WEBHOOK_VERIFY_TOKEN=fait-gadgets-webhook-2026 ✅, SELLER_PHONE=2347037401412 ✅, Green API vars commented out ✅, CALLMEBOT_API_KEY — gone ✅</p>
+    Confirmed in .env.local: META_ACCESS_TOKEN — permanent token ✅, META_PHONE_NUMBER_ID=1132807136580749 ✅, META_WABA_ID=15720796582561044 ✅, META_WEBHOOK_VERIFY_TOKEN=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md] ✅, SELLER_PHONE=2347037401412 ✅, Green API vars commented out ✅, CALLMEBOT_API_KEY — gone ✅</p>
 
     <p><strong>Item 3 — Webhook URL registered in Meta</strong><br/>
     Status: ✅ Done in the last session.<br/>
@@ -3914,7 +3914,7 @@ if (p.status === 'draft') notFound()</code></pre>
     <div class="claude-msg">
       <p>Read <code>.env.local</code> — both correct:</p>
       <ul>
-        <li><code>META_APP_SECRET=23e48f43a4847a0830ca541423f289f3</code> ✅ valid 32-char hex format</li>
+        <li><code>META_APP_SECRET=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]</code> ✅ valid 32-char hex format</li>
         <li><code>ADMIN_PASSWORD=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]</code> ✅</li>
       </ul>
       <p>Remember to add both to Vercel dashboard and redeploy.</p>
@@ -4077,7 +4077,7 @@ curl -s -X POST https://fait-gadgets-estore.vercel.app/api/webhook \
 
 # Test 3 — correct HMAC-SHA256 signature
 BODY='{"object":"whatsapp_business_account","entry":[]}'
-SECRET="23e48f43a4847a0830ca541423f289f3"
+SECRET="[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]"
 SIG=$(echo -n "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print "sha256="$2}')
 curl -s -X POST https://fait-gadgets-estore.vercel.app/api/webhook \
   -H "Content-Type: application/json" \
@@ -4983,6 +4983,26 @@ curl "https://api.telegram.org/bot&lt;TOKEN&gt;/setWebhook?url=https://fait-gadg
     <li><code>components/EnquireButton.tsx</code>: removed "Request callback" and its preference state. "Request to Buy" opens the modal directly with WhatsApp preselected; the WhatsApp/Call radios remain available inside the modal.</li>
     <li><code>app/product/[id]/page.tsx</code>: header home link is now a visible green brand pill with a home icon and store name, instead of a small arrow plus hidden text link.</li>
     <li>Verification: <code>npm run build</code> compiled successfully, 16 routes. Local production-server smoke test: <code>{"status":200,"policy":true,"courier":true,"motorPark":true,"callback":false,"requestToBuy":true,"homeLabel":true,"brandHome":true}</code>.</li>
+    <li>Commit <code>fa9ee07 feat: Session 14 — full delivery policy and clearer product navigation</code> was pushed to <code>origin/main</code> after owner approval.</li>
+    <li>Vercel deployment succeeded: <code>https://vercel.com/fait-pro-s-projects/fait-gadgets-estore/FXeosV4SH48v9P6xTAxGLFgXBDdp</code>.</li>
+    <li>Production smoke test on the live product page returned the same result: <code>{"status":200,"policy":true,"courier":true,"motorPark":true,"callback":false,"requestToBuy":true,"homeLabel":true,"brandHome":true}</code>.</li>
+  </ul>
+</div>
+
+<div style="margin-top:24px; padding:16px; background:#0a2510; border-left:4px solid #25D366; border-radius:6px; color:#b3ffcc;">
+  <p><strong>Session 15 — Documentation refresh (25 Nov 2026)</strong></p>
+  <p><em>Owner:</em> "Update all the documentation to reflect all that were done recently so far."</p>
+  <p><em>Assistant:</em> Audited the current documentation, found WhatsApp-era setup steps and pre-Session-13/14 details, then updated the current docs while leaving historical session records intact.</p>
+  <ul>
+    <li><code>CLAUDE.md</code>: updated the file map and seller-command table for reply-photo merging, Cloudinary tags, bare-price edits (<code>250k</code>), the 8-second album debounce, the full delivery policy, simplified contact buttons, and the prominent branded home button.</li>
+    <li><code>SETUP_GUIDE.md</code>: rewrote the setup flow around Telegram only — BotFather, chat ID, webhook secret, <code>setWebhook</code> with <code>secret_token</code>, GitHub-integration deploys, the current <code>.env.local</code> template, and Telegram reply-photo tests. Old Green API / CallMeBot / Meta variables are explicitly listed as removed.</li>
+    <li><code>USER_MANUAL.html</code>: corrected the album debounce to ~8 seconds; added reply-photo merge instructions and Cloudinary folder/tag notes; updated product-page features, notifications, env vars, troubleshooting and quick reference; and changed the <code>SETUP_GUIDE.md</code> note from "outdated" to current.</li>
+    <li><code>SECRET_ROTATION_CHECKLIST.md</code> and <code>.env.example</code>: verified current; no edits required. <code>TELEGRAM_WEBHOOK_SECRET</code> and all optional seller-contact variables are present in <code>.env.example</code>.</li>
+    <li>Final secret scan found live-looking legacy values still present in historical session records; those were redacted in place (<code>META_APP_SECRET</code>, <code>META_ACCESS_TOKEN</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code> and the old <code>GREEN_API_TOKEN</code>) while keeping the surrounding historical context.</li>
+    <li>Verification command: <code>git status --short &amp;&amp; git diff --check &amp;&amp; git diff --stat</code>.</li>
+    <li>Output before session-log updates: <code>M CLAUDE.md</code>, <code>M SETUP_GUIDE.md</code>, <code>M USER_MANUAL.html</code>; <code>git diff --check</code> produced no whitespace errors; diff stat was <code>CLAUDE.md | 33 +++++++------</code>, <code>SETUP_GUIDE.md | 139 ++++++++++++++++++++++++++++++++++++---------------------</code>, <code>USER_MANUAL.html | 46 ++++++++++++++----</code>, <code>3 files changed, 141 insertions(+), 77 deletions(-)</code>.</li>
+    <li>Stale-term scan: remaining Green API / CallMeBot / Meta references are historical transcript content or explicit "removed / no longer used" notes, not current setup steps.</li>
+    <li>Secret-pattern scan after redaction: no matches for the leaked token/secret patterns in current docs.</li>
   </ul>
 </div>
 

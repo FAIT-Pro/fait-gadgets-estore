@@ -310,7 +310,7 @@ Added to `.env.local` with instructions on where to find it.
 `npx tsc --noEmit` — **0 errors**
 
 #### All env vars completed by owner ✅
-- `META_APP_SECRET=23e48f43a4847a0830ca541423f289f3` — set in `.env.local` + Vercel
+- `META_APP_SECRET=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]` — set in `.env.local` + Vercel
 - `NEXT_PUBLIC_TAWKTO_ID=6a2a9f25f0b5881c2ac3e5a6/1jqr7rbgv` — set in `.env.local` + Vercel
 - `ADMIN_PASSWORD=[REDACTED — rotate; see SECRET_ROTATION_CHECKLIST.md]` — set in `.env.local` + Vercel
 
@@ -1333,3 +1333,53 @@ Buy", and make the product-page "FAIT Gadgets" home button obvious and brand-col
 - `npm run build` → compiled successfully, 16 routes (same metadataBase / browserslist warnings).
 - Local production-server smoke test on one product page:
   `{"status":200,"policy":true,"courier":true,"motorPark":true,"callback":false,"requestToBuy":true,"homeLabel":true,"brandHome":true}`.
+- Commit `fa9ee07 feat: Session 14 — full delivery policy and clearer product navigation` was pushed
+  to `origin/main` after owner approval.
+- Vercel deployment succeeded:
+  `https://vercel.com/fait-pro-s-projects/fait-gadgets-estore/FXeosV4SH48v9P6xTAxGLFgXBDdp`
+- Production smoke test on the live product page returned the same result:
+  `{"status":200,"policy":true,"courier":true,"motorPark":true,"callback":false,"requestToBuy":true,"homeLabel":true,"brandHome":true}`.
+
+---
+
+## Session 15 — Documentation refresh (25 Nov 2026)
+
+### Owner request
+"Update all the documentation to reflect all that were done recently so far."
+
+### Audit
+- Reviewed `CLAUDE.md`, `SESSION_LOG.md`, `SETUP_GUIDE.md`, `USER_MANUAL.html`,
+  `SECRET_ROTATION_CHECKLIST.md` and `.env.example`.
+- `SETUP_GUIDE.md` was still WhatsApp-era: Green API, CallMeBot, `/api/webhook`, old
+  `GREEN_API_*`/`CALLMEBOT_API_KEY`/`SELLER_PHONE`/`WEBHOOK_SECRET` variables and a WhatsApp
+  test flow.
+- `USER_MANUAL.html` still said the album debounce was ~2 seconds, described `SETUP_GUIDE.md`
+  as outdated, had no reply-photo merge flow, no Cloudinary folder/tag note, no updated
+  product-page actions/policies/home button, and lacked `TELEGRAM_WEBHOOK_SECRET` plus the
+  optional seller-contact variables.
+
+### Changes
+- `CLAUDE.md` — updated the file map and seller-command table for reply-photo merging,
+  Cloudinary tags, bare-price edits (`250k`), 8-second album debounce, full delivery policy,
+  simplified contact buttons, and the prominent branded home button.
+- `SETUP_GUIDE.md` — rewritten around Telegram only: BotFather, chat ID, webhook secret,
+  `setWebhook` with `secret_token`, GitHub-integration deploys, current `.env.local` template,
+  and Telegram test flows including a reply-photo merge test. Old WhatsApp-era variables are
+  explicitly listed as removed.
+- `USER_MANUAL.html` — corrected the 8-second album debounce; added reply-photo merge
+  instructions and Cloudinary folder/tag notes; updated product-page features, notifications,
+  environment variables, troubleshooting, and quick reference; marked `SETUP_GUIDE.md` current.
+- `SECRET_ROTATION_CHECKLIST.md` and `.env.example` — verified current; no edits required.
+- `SESSION_LOG.md` and the HTML session log — this entry records the documentation refresh.
+- Final secret scan found live-looking legacy values still present in historical session records;
+  those were redacted in place (`META_APP_SECRET`, `META_ACCESS_TOKEN`, `META_WEBHOOK_VERIFY_TOKEN`
+  and the old `GREEN_API_TOKEN`) while keeping the surrounding historical context.
+
+### Verification
+- `git status --short` initially showed:
+  `M CLAUDE.md`, `M SETUP_GUIDE.md`, `M USER_MANUAL.html`.
+- `git diff --check` → no whitespace errors.
+- Stale-term scan confirmed remaining Green API / CallMeBot / Meta references are historical
+  session-record content or explicit "removed / no longer used" notes, not current setup steps.
+- Secret-pattern scan after redaction: no matches for the leaked token/secret patterns in
+  current docs.
