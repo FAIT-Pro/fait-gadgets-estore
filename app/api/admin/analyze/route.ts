@@ -12,6 +12,8 @@ import { NextRequest, NextResponse }  from 'next/server'
 import { isAdminAuthedFromRequest }   from '@/lib/auth'
 import { uploadProductImage }         from '@/lib/cloudinary'
 import { extractProductInfo }         from '@/lib/gemini'
+import { computeFingerprint }         from '@/lib/imageHash'
+import { findImageMatch }             from '@/lib/dedup'
 
 export async function POST(request: NextRequest) {
   // Block anyone who is not logged in as admin
@@ -34,16 +36,20 @@ export async function POST(request: NextRequest) {
     const mimeType = file.type || 'image/jpeg'
     const dataUri  = `data:${mimeType};base64,${buffer.toString('base64')}`
 
-    // Run Cloudinary upload and Gemini analysis at the same time (parallel)
-    // This is faster than running them one after the other
+    // Reuse a stored image when this photo was already catalogued. Only
+    // genuinely new photos reach Cloudinary.
+    const fingerprint = computeFingerprint(dataUri)
+    const match = await findImageMatch(fingerprint)
+
     const [imageUrl, productInfo] = await Promise.all([
-      uploadProductImage(dataUri),
+      match ? Promise.resolve(match.imageUrl) : uploadProductImage(dataUri),
       extractProductInfo(dataUri, caption),
     ])
 
     return NextResponse.json({
       ok:          true,
       imageUrl,
+      reused:      Boolean(match),
       name:        productInfo.name,
       description: productInfo.description,
       price:       productInfo.price,

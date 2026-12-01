@@ -41,6 +41,7 @@ export default function UploadForm() {
   const [previews,     setPreviews]     = useState<string[]>([])  // local object URLs
   const [draft,        setDraft]        = useState<ProductDraft>(EMPTY)
   const [error,        setError]        = useState<string>('')
+  const [notice,       setNotice]       = useState<string>('')
   const [addingPhoto,  setAddingPhoto]  = useState(false)  // spinner for extra uploads
   const [selectedIdx,  setSelectedIdx]  = useState(0)      // which thumbnail is shown large
   const [showPicker,   setShowPicker]   = useState(false)  // image library modal
@@ -58,6 +59,7 @@ export default function UploadForm() {
     setPreviews([localPreview])
     setStage('analyzing')
     setError('')
+    setNotice('')
 
     const formData = new FormData()
     formData.append('file', file)
@@ -78,6 +80,7 @@ export default function UploadForm() {
           currency:    data.currency    || 'NGN',
           category:    data.category    || 'Other',
         })
+        if (data.reused) setNotice('This photo was already on Cloudinary, so no new copy was uploaded.')
       }
     } catch {
       setError('Network error. Please check your connection and try again.')
@@ -113,6 +116,7 @@ export default function UploadForm() {
         setError('Photo upload failed. Please try again.')
       } else {
         setDraft(d => ({ ...d, imageUrls: [...d.imageUrls, data.imageUrl] }))
+        if (data.reused) setNotice('That photo was already stored, so no new copy was uploaded.')
       }
     } catch {
       setPreviews(p => p.slice(0, -1))
@@ -413,6 +417,13 @@ export default function UploadForm() {
           <p className="text-xs text-brand-700 dark:text-brand-400">
             AI filled in these details from your photo. Review and edit anything before saving.
           </p>
+        </div>
+      )}
+
+      {/* ── Reused-image notice ───────────────────────────────────────────── */}
+      {!error && notice && (
+        <div className="bg-brand-50 dark:bg-brand-900/20 border border-brand-100 dark:border-brand-800 rounded-xl px-3 py-2">
+          <p className="text-xs text-brand-700 dark:text-brand-400">♻️ {notice}</p>
         </div>
       )}
 

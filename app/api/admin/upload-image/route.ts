@@ -7,6 +7,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAdminAuthedFromRequest }  from '@/lib/auth'
 import { uploadProductImage }        from '@/lib/cloudinary'
+import { computeFingerprint }        from '@/lib/imageHash'
+import { findImageMatch }            from '@/lib/dedup'
 
 export async function POST(request: NextRequest) {
   if (!isAdminAuthedFromRequest(request)) {
@@ -25,9 +27,11 @@ export async function POST(request: NextRequest) {
     const mimeType = file.type || 'image/jpeg'
     const dataUri  = `data:${mimeType};base64,${buffer.toString('base64')}`
 
-    const imageUrl = await uploadProductImage(dataUri)
+    const fingerprint = computeFingerprint(dataUri)
+    const match = await findImageMatch(fingerprint)
+    const imageUrl = match ? match.imageUrl : await uploadProductImage(dataUri)
 
-    return NextResponse.json({ ok: true, imageUrl })
+    return NextResponse.json({ ok: true, imageUrl, reused: Boolean(match) })
 
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Upload failed'

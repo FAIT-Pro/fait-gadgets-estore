@@ -5006,6 +5006,28 @@ curl "https://api.telegram.org/bot&lt;TOKEN&gt;/setWebhook?url=https://fait-gadg
   </ul>
 </div>
 
+<div style="margin-top:24px; padding:16px; background:#0a2510; border-left:4px solid #25D366; border-radius:6px; color:#b3ffcc;">
+  <p><strong>Session 16 — Image deduplication (1 Dec 2026)</strong></p>
+  <p><em>Owner:</em> "Every day they post pictures or images on their social media status and it expires after 24 hours ... some images will be repeated ... a lot of duplicates on the Cloudinary storage ... if the prices or information on the recent post is different from a former post, there should be a way to reconcile it ... all Cloudinary need to do is just use the stored image on Cloudinary and now use the updated information ... avoid clogging the Cloudinary storage."</p>
+  <p><em>Assistant (before implementing):</em> No changes made; presented the diagnosis (single photo <code>route.ts:213-223</code>, album <code>route.ts:460-464</code>, reply photo <code>route.ts:359-367</code> and admin analyze all upload unconditionally; <code>wa_message_id</code> only catches Telegram retries), the perceptual-hash design, the decision table, the risks, and five decisions for approval.</p>
+  <p><em>Owner:</em> "Go ahead." (approved: re-list sold re-posts; caption-authoritative description updates; conservative threshold; backfill yes; Cloudinary cleanup no).</p>
+  <ul>
+    <li><code>package.json</code>: added <code>jpeg-js</code> (pure JS JPEG decoder, ships its own types). <code>@types/jpeg-js</code> was installed then removed after it conflicted with the bundled declarations.</li>
+    <li><code>lib/imageHash.ts</code> (new): <code>computeFingerprint()</code> → <code>{ sha256, phash }</code>; dHash samples a 9×8 greyscale grid via jpeg-js and emits 64 comparison bits; <code>fetchImageDataUri()</code> negotiates <code>Accept: image/jpeg</code> for backfill.</li>
+    <li><code>lib/dedup.ts</code> (new): <code>findImageMatch()</code> checks <code>telegram_file_unique_id</code>, exact SHA-256, then <code>match_product_image()</code> RPC (max distance 8); plus <code>recordProductImage[IfMissing]()</code>, processed-message ledger helpers, <code>#new</code> flag helpers and <code>reconcileProduct()</code>.</li>
+    <li>Reconcile policy: price updates only when a number is supplied (never wiped by null); description only when a caption was sent; name/category only when explicitly requested; sold matches are re-listed to <code>available</code>.</li>
+    <li><code>schema.sql</code>: new <code>product_images</code> and <code>processed_messages</code> tables, <code>match_product_image(p_phash text, p_max_distance integer)</code> using <code>bit_count(pi.phash # p_phash::bit(64))</code>, <code>telegram_media_groups.matched_product_id</code> + <code>image_fingerprints jsonb</code>, and <code>append_telegram_media_group()</code> expanded to 6 args (old 4- and 5-arg versions dropped so no ambiguous overload remains).</li>
+    <li><code>app/api/telegram/route.ts</code>: fingerprint before upload on every photo path. Single photo → reconcile and reply "♻️ Recognised an existing photo". Album → stage only genuinely new URLs; <code>matched_product_id</code> drives reconciliation; all-duplicate albums cause zero Cloudinary writes. Reply photo and late album photo skip upload when matched. Reconciled deliveries are recorded in <code>processed_messages</code>.</li>
+    <li><code>app/api/admin/analyze/route.ts</code>, <code>app/api/admin/upload-image/route.ts</code>: reuse a matching stored URL and return <code>reused: true</code>. <code>app/api/admin/products/route.ts</code> fingerprints saved images. <code>UploadForm.tsx</code> shows a ♻️ notice.</li>
+    <li><code>app/api/admin/backfill-image-hashes/route.ts</code> (new): auth-gated paginated <code>POST</code> with <code>offset</code>/<code>limit</code>, returns <code>done</code>, <code>nextOffset</code>, counts.</li>
+    <li>Verification command: <code>npx tsc --noEmit &amp;&amp; npm run lint &amp;&amp; npm run build</code>.</li>
+    <li>First type error: <code>jpeg.decode(buffer, true)</code> failed against jpeg-js 0.4.4 declarations (<code>Argument of type 'boolean' is not assignable to parameter of type '{ useTArray: true; ... }'</code>). Fix: <code>jpeg.decode(buffer, { useTArray: true })</code>; removed <code>@types/jpeg-js</code>. After that, <code>npx tsc --noEmit</code> was clean.</li>
+    <li><code>npm run lint</code> opened the interactive "How would you like to configure ESLint?" prompt because this repo has no ESLint config; no config was added. <code>npm run build</code> compiled successfully with 17 routes (pre-existing metadataBase and stale browserslist warnings only).</li>
+    <li>Fingerprint sanity test (two synthetic JPEGs, same image shifted by 1px): <code>hash length 64 distance for near-identical image 1</code> and <code>sha differs true</code> — verifies the dHash survives a change that breaks a byte hash.</li>
+    <li>Still required: re-run full <code>schema.sql</code> in Supabase SQL Editor; call the backfill route with the admin cookie until <code>done: true</code>; live-test a re-post with a changed price and the <code>#new</code> escape hatch. Existing Cloudinary duplicates were deliberately not deleted.</li>
+  </ul>
+</div>
+
 <hr />
 <div style="color:#666; font-size:0.78rem; text-align:center; padding-top:16px; border-top:1px solid #222; margin-top:24px;">
   Full conversation transcript — WhatsApp E-Store Dev Session — 14 May – 25 Nov 2026<br/>

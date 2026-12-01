@@ -72,24 +72,106 @@ create table if not exists telegram_media_groups (
 
 alter table telegram_media_groups enable row level security;
 
+-- A photo that turned out to be a duplicate is not uploaded again. We still
+-- record which existing product it matched so the album can be reconciled
+-- instead of creating a second listing.
+alter table telegram_media_groups add column if not exists matched_product_id uuid;
+
+-- Fingerprints of the photos that were actually uploaded, in the same order as
+-- image_urls. Duplicate photos are not uploaded and have no entry here.
+alter table telegram_media_groups add column if not exists image_fingerprints jsonb not null default '[]'::jsonb;
+
+-- ── 3b-2. IMAGE FINGERPRINTS ─────────────────────────────────────────────
+-- One row per stored Cloudinary asset. The dHash (phash) lets us find a photo
+-- that is visually the same even though Telegram re-compressed its bytes.
+-- Server-only: no public policies, so only the service-role key can read it.
+create table if not exists product_images (
+  id                     uuid        primary key default gen_random_uuid(),
+  product_id             uuid        not null references products(id) on delete cascade,
+  image_url              text        not null,
+  phash                  bit(64),
+  sha256                 text,
+  telegram_file_unique_id text,
+  created_at             timestamptz default now()
+);
+
+alter table product_images enable row level security;
+
+create index if not exists product_images_product_id_idx on product_images (product_id);
+create index if not exists product_images_sha256_idx on product_images (sha256);
+create index if not exists product_images_tg_file_idx on product_images (telegram_file_unique_id);
+
+-- A reconciled re-post does not create a product row, so its Telegram message
+-- id needs somewhere to live or a retry would reconcile it twice.
+create table if not exists processed_messages (
+  message_id text        primary key,
+  product_id uuid        references products(id) on delete set null,
+  action     text,
+  created_at timestamptz default now()
+);
+
+alter table processed_messages enable row level security;
+
+-- Find images within a Hamming distance of the incoming photo's dHash.
+-- 8 differing bits out of 64 is deliberately conservative (fewer wrong merges).
+create or replace function match_product_image(
+  p_phash text,
+  p_max_distance integer default 8
+)
+returns table (product_id uuid, image_url text, distance integer)
+language sql stable as $$
+  select
+    pi.product_id,
+    pi.image_url,
+    bit_count(pi.phash # p_phash::bit(64))::integer as distance
+  from product_images pi
+  where pi.phash is not null
+    and bit_count(pi.phash # p_phash::bit(64)) <= p_max_distance
+  order by distance asc
+  limit 20;
+$$;
+
 -- Atomically appends a photo to a media group and bumps update_count.
 -- Used by app/api/telegram/route.ts to avoid a read-then-write race when
 -- multiple album photos arrive within milliseconds of each other.
+drop function if exists append_telegram_media_group(text, text, text, text);
+drop function if exists append_telegram_media_group(text, text, text, text, uuid);
+
 create or replace function append_telegram_media_group(
   p_media_group_id text,
   p_chat_id text,
   p_image_url text,
-  p_caption text
+  p_caption text,
+  p_matched_product_id uuid default null,
+  p_fingerprint jsonb default null
 ) returns integer as $$
 declare
   v_count integer;
 begin
-  insert into telegram_media_groups (media_group_id, chat_id, image_urls, caption, update_count)
-  values (p_media_group_id, p_chat_id, array[p_image_url], nullif(p_caption, ''), 1)
+  insert into telegram_media_groups (
+    media_group_id, chat_id, image_urls, image_fingerprints, caption, update_count, matched_product_id
+  )
+  values (
+    p_media_group_id,
+    p_chat_id,
+    case when p_image_url is null then '{}'::text[] else array[p_image_url] end,
+    case when p_fingerprint is null then '[]'::jsonb else jsonb_build_array(p_fingerprint) end,
+    nullif(p_caption, ''),
+    1,
+    p_matched_product_id
+  )
   on conflict (media_group_id) do update
-    set image_urls   = telegram_media_groups.image_urls || p_image_url,
+    set image_urls   = case
+                         when p_image_url is null then telegram_media_groups.image_urls
+                         else telegram_media_groups.image_urls || p_image_url
+                       end,
+        image_fingerprints = case
+                         when p_fingerprint is null then telegram_media_groups.image_fingerprints
+                         else telegram_media_groups.image_fingerprints || jsonb_build_array(p_fingerprint)
+                       end,
         caption       = coalesce(telegram_media_groups.caption, nullif(p_caption, '')),
-        update_count  = telegram_media_groups.update_count + 1
+        update_count  = telegram_media_groups.update_count + 1,
+        matched_product_id = coalesce(telegram_media_groups.matched_product_id, p_matched_product_id)
   returning update_count into v_count;
 
   return v_count;

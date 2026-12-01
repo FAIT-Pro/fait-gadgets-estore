@@ -1383,3 +1383,65 @@ Buy", and make the product-page "FAIT Gadgets" home button obvious and brand-col
   session-record content or explicit "removed / no longer used" notes, not current setup steps.
 - Secret-pattern scan after redaction: no matches for the leaked token/secret patterns in
   current docs.
+
+---
+
+## Session 16 — Image deduplication (1 Dec 2026)
+
+### Owner request
+"The idea of posting on Telegram is because it is already a second nature ... every day they post
+pictures or images on their social media status and it expires after 24 hours ... some images will
+be repeated ... a lot of duplicates on the Cloudinary storage ... if the prices or information on
+the recent post is different from a former post, there should be a way to reconcile it ... images
+are not uploaded and stored in Cloudinary. So all Cloudinary need to do is just use the stored image
+on Cloudinary and now use the updated information ... avoid clogging the Cloudinary storage with a
+lot of similar pictures or images."
+
+### Plan approved by owner
+- Same image = same product. Reuse the stored Cloudinary asset; reconcile metadata.
+- Sold product re-posted → re-list it.
+- Description updated only when a caption was actually sent (AI rewording alone does not churn it).
+- Conservative perceptual-hash threshold; `#new` caption escape hatch.
+- Backfill the existing catalog; do not delete existing Cloudinary duplicates.
+
+### Changes
+- `package.json` — added `jpeg-js` (pure-JS JPEG decoder; ships its own types).
+- `lib/imageHash.ts` (new) — `computeFingerprint()` returns raw-byte SHA-256 plus a 64-bit dHash;
+  `fetchImageDataUri()` for Cloudinary backfill. dHash samples a 9×8 greyscale grid and records
+  whether each pixel is brighter than its right neighbour.
+- `lib/dedup.ts` (new) — `findImageMatch()` checks Telegram `file_unique_id`, exact SHA-256, then
+  the `match_product_image()` RPC (max Hamming distance 8); `recordProductImage[IfMissing]()`,
+  `isMessageProcessed()`/`markMessageProcessed()`, `reconcileProduct()` and `#new` helpers.
+- `schema.sql` — added `product_images`, `processed_messages`, `match_product_image()`,
+  `telegram_media_groups.matched_product_id` / `image_fingerprints`, and expanded
+  `append_telegram_media_group()` to take a nullable URL, a matched product id and a fingerprint.
+- `app/api/telegram/route.ts` — fingerprints before upload on all four paths (single photo,
+  album, reply photo, late album photo). Matches reuse the existing Cloudinary asset, reconcile
+  fields via `reconcileProduct()`, mark the `processed_messages` ledger, and reply with a
+  "♻️ Recognised an existing photo" message. Albums upload only new photos and reconcile into the
+  matched product; all-duplicate albums cause zero Cloudinary writes.
+- `app/api/admin/analyze/route.ts` and `app/api/admin/upload-image/route.ts` — reuse matching
+  images instead of uploading an identical one; return `reused: true`.
+- `app/api/admin/products/route.ts` — fingerprints each saved image so admin-created listings
+  participate in dedup.
+- `app/admin/products/new/UploadForm.tsx` — shows a notice when a photo was reused.
+- `app/api/admin/backfill-image-hashes/route.ts` (new) — auth-gated, paginated one-time job
+  (`POST /api/admin/backfill-image-hashes?offset=0&limit=50`).
+- `CLAUDE.md`, `SESSION_LOG.md` and the HTML session log updated.
+
+### Verification
+- `npx tsc --noEmit` → clean after switching to `jpeg.decode(buffer, { useTArray: true })` and
+  removing the redundant `@types/jpeg-js` (jpeg-js ships its own types).
+- `npm run build` → compiled successfully, 17 routes including `/api/admin/backfill-image-hashes`.
+  Same pre-existing metadataBase / browserslist warnings.
+- Fingerprint sanity check on two synthetic JPEGs differing by a 1px shape shift: dHash length 64,
+  Hamming distance 1, SHA-256 different — confirms the perceptual hash catches near-duplicates
+  that a byte hash would miss.
+- `npm run lint` prompts for an ESLint config in this repo (interactive); no config was added.
+  Build's own lint/type step passed.
+
+### Still required (owner / deployment)
+1. Re-run the full `schema.sql` in Supabase → SQL Editor (new tables, RPC, media-group columns).
+2. After deploy, call the backfill route with the admin cookie until it returns `done: true`.
+3. Live test: re-send a previously listed photo with a new price caption; confirm no new
+   Cloudinary asset and an updated existing listing. Test `#new` to force a fresh listing.

@@ -12,6 +12,8 @@ import { NextRequest, NextResponse }  from 'next/server'
 import { revalidatePath }             from 'next/cache'
 import { supabaseAdmin }              from '@/lib/supabase'
 import { isAdminAuthedFromRequest }   from '@/lib/auth'
+import { computeFingerprint, fetchImageDataUri } from '@/lib/imageHash'
+import { recordProductImageIfMissing } from '@/lib/dedup'
 
 export async function POST(request: NextRequest) {
   if (!isAdminAuthedFromRequest(request)) {
@@ -52,6 +54,17 @@ export async function POST(request: NextRequest) {
       .single()
 
     if (error) throw error
+
+    // Index every saved image so future re-posts can reuse it instead of
+    // uploading another copy to Cloudinary.
+    await Promise.all(allImages.map(async (url) => {
+      try {
+        const dataUri = await fetchImageDataUri(url)
+        await recordProductImageIfMissing(data.id, url, computeFingerprint(dataUri))
+      } catch (err) {
+        console.warn('[products] could not fingerprint image:', err instanceof Error ? err.message : err)
+      }
+    }))
 
     // Immediately refresh the storefront so the new product is visible
     revalidatePath('/')

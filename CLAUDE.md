@@ -3,7 +3,7 @@
 This file tells Claude Code everything it needs to know about this project.
 Read this fully before making any changes.
 
-**Last verified:** 2026-11-25 (360° audit fixes + Session 12 storefront hero/contact actions + Session 13 reply-photo merge and Cloudinary tags + Session 14 full delivery policy and clearer navigation + Session 15 documentation refresh; Telegram webhook authenticated, exposed secrets redacted, Vercel env vars confirmed; see `SECRET_ROTATION_CHECKLIST.md`)
+**Last verified:** 2026-11-25 (360° audit fixes + Session 12 storefront hero/contact actions + Session 13 reply-photo merge and Cloudinary tags + Session 14 full delivery policy and clearer navigation + Session 15 documentation refresh + Session 16 image deduplication; Telegram webhook authenticated, exposed secrets redacted, Vercel env vars confirmed; see `SECRET_ROTATION_CHECKLIST.md`)
 
 ---
 
@@ -96,10 +96,17 @@ estore/
 │   │                          productListedMessage() takes an optional photoCount (Session 8)
 │   │                          visitorInteractionMessage() — like/save/enquiry templates (moved from notify.ts, Session 9)
 │   │                          Exports: sendTelegramMessage(), downloadTelegramFile(), productListedMessage(), visitorInteractionMessage()
-│   └── auth.ts             ← Admin auth helpers
-│                              isAdminAuthed() — for Server Component pages
-│                              isAdminAuthedFromRequest() — for API routes
+│   ├── auth.ts             ← Admin auth helpers
+│   │                          isAdminAuthed() — for Server Component pages
+│   │                          isAdminAuthedFromRequest() — for API routes
+│   ├── imageHash.ts        ← Content fingerprints (Session 16)
+│   │                          computeFingerprint() → { sha256, phash } (64-bit dHash via jpeg-js)
+│   │                          fetchImageDataUri() for backfill; exact bytes + near-identical images
+│   └── dedup.ts            ← Image-match lookup + reconcileProduct() (Session 16)
+│                              findImageMatch(), recordProductImage[IfMissing]()
+│                              isMessageProcessed()/markMessageProcessed(), #new flag helpers
 │
+
 ├── app/                    ← Next.js App Router pages and API routes
 │   ├── globals.css         ← Tailwind base + custom component classes (.btn-primary, .badge, etc.)
 │   ├── layout.tsx          ← Root layout: fonts, meta tags, TawkToWidget on every page
@@ -165,7 +172,9 @@ estore/
 │           ├── logout/
 │           │   └── route.ts    ← POST: clear admin cookie (sets maxAge = 0)
 │           ├── analyze/
-│           │   └── route.ts         ← POST: file → Cloudinary + Gemini in parallel → product fields
+│           │   └── route.ts         ← POST: file → fingerprint check → reuse or Cloudinary + Gemini → product fields
+│           ├── backfill-image-hashes/
+│           │   └── route.ts         ← POST: one-time, auth-gated; fingerprints existing catalog images
 │           ├── images/
 │           │   └── route.ts         ← GET: all distinct image URLs from DB (newest first, deduplicated)
 │           ├── upload-image/
@@ -253,7 +262,31 @@ It includes `append_telegram_media_group()` for albums and `append_product_image
 | created_at | timestamptz | Auto set |
 
 Used only by `app/api/telegram/route.ts` to merge a multi-photo Telegram album into one
-product. See Rule 13.
+product. See Rule 13. Session 16 additions: `matched_product_id uuid` (first duplicate
+matched in the album) and `image_fingerprints jsonb` (fingerprints of the photos actually
+uploaded, aligned with `image_urls`).
+
+### Table: `product_images` (added Session 16 — server-only, no public policies)
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | Primary key |
+| product_id | uuid | Foreign key → products.id, ON DELETE CASCADE |
+| image_url | text | Cloudinary CDN URL of the stored asset |
+| phash | bit(64) | 64-bit dHash; `match_product_image(phash, max_distance)` finds near matches |
+| sha256 | text | Exact byte hash for retry/forward matches |
+| telegram_file_unique_id | text | Telegram's stable per-file ID, when available |
+| created_at | timestamptz | Auto set |
+
+### Table: `processed_messages` (added Session 16 — server-only)
+| Column | Type | Notes |
+|---|---|---|
+| message_id | text | Primary key: `tg_<id>` or `tg_group_<id>` |
+| product_id | uuid | Product that was created or reconciled (nullable on delete) |
+| action | text | e.g. `reconciled`, `album-reconciled`, `merged-duplicate` |
+| created_at | timestamptz | Auto set |
+
+A re-post that reuses an existing image never writes a `wa_message_id`, so this ledger is
+what stops a Telegram retry from reconciling it twice.
 
 ### View: `product_stats`
 Joins products with interaction counts. Use for analytics:
@@ -552,6 +585,35 @@ and `store-listing`; in-flight album assets also get `album-pending` and `group-
 `append_product_image()` was added to `schema.sql` — run the full file in Supabase SQL Editor for
 race-safe album replies. The route has a fallback append if the RPC has not been installed yet.
 
+### 20. Re-posted images must be recognised, not uploaded again (Session 16)
+The seller posts the same product photos to social status daily, so the same item is sent to the
+bot repeatedly. Every path used to upload to Cloudinary unconditionally, filling storage with
+near-identical assets and creating duplicate listings.
+
+Fingerprinting (`lib/imageHash.ts`) runs **before** any upload. Telegram `file_unique_id` and raw
+SHA-256 catch exact matches; a 64-bit dHash (JPEG decoded with `jpeg-js`) catches re-compressed or
+resized copies. `lib/dedup.ts` queries `product_images` and calls the `match_product_image()` RPC
+with a conservative Hamming-distance limit of **8 bits**.
+
+Decision table:
+- No match → normal new listing; the new image(s) are uploaded and fingerprinted.
+- Match to an existing product → **no upload at all**; reconcile into that product instead.
+- Album with some matched / some new photos → upload only the new ones and append them.
+- Matched product with status `sold` → re-list it (`available`) as part of reconciliation.
+- Price is updated only when the new post supplies a number (never wiped by a null).
+- Description is updated only when the seller actually sent a caption (AI rewording alone does not
+  churn the description). Name/category change only when explicitly requested in the caption.
+- `#new` anywhere in a photo caption forces a brand-new listing (escape hatch for lookalikes).
+- A `processed_messages` ledger makes reconciled re-posts retry-safe.
+
+`POST /api/admin/backfill-image-hashes?offset=0&limit=50` (admin cookie required, call repeatedly
+until `done: true`) fingerprints the existing catalog so old images participate too. Existing
+Cloudinary duplicates are **not** deleted automatically.
+
+**Setup required:** re-run the full `schema.sql` in Supabase SQL Editor (adds `product_images`,
+`processed_messages`, `match_product_image()`, the media-group columns and the updated
+`append_telegram_media_group()` signature), then run the backfill route.
+
 ---
 
 ## Known Bugs
@@ -651,6 +713,8 @@ Re-run this if the bot token changes or the webhook needs resetting. Check regis
 | Text: `SOLD` | Most recently listed available product marked as sold |
 | Any other text, e.g. `price 165000`, `250k`, `change the name to...` | Interpreted by Gemini as an edit instruction for the MOST RECENTLY LISTED product (any status). Replies with a confirmation, or "didn't understand" if it's not an edit instruction — never silent. See Rule 15. |
 | Reply to an earlier photo with another photo (optionally with a price caption) | Merged into THAT original product instead of creating a new listing: new photo appended to the same Cloudinary folder and caption edits applied. If the original can't be found, the bot says so and creates nothing. See Rule 19. |
+| Re-post the same photo(s) later, e.g. with a new price | Recognised by fingerprint. **No new Cloudinary upload** — the stored image is reused and the existing listing is updated (price from the new post, description only when a caption was sent). A sold item is re-listed. See Rule 20. |
+| Photo caption containing `#new` | Forces a brand-new listing even if the photo looks like an existing one. |
 
 **Important:** editing a Telegram message (e.g. editing the caption after sending) does **not** trigger this webhook at all — Telegram delivers that as `update.edited_message`, which is explicitly ignored. Send a **new** text message or a **photo reply** to correct/complete a listing after the fact.
 
@@ -729,6 +793,10 @@ Re-run this if the bot token changes or the webhook needs resetting. Check regis
 - [x] **Full delivery policy + clearer storefront navigation** (Session 14) — replaced the draft
   delivery copy with the owner's Delivery and Logistics Policy, removed the duplicate Request
   callback button, and made the product-page store name a prominent brand-colored home button
+- [x] **Image deduplication** (Session 16) — SHA-256 + 64-bit dHash fingerprints are checked before
+  any Cloudinary upload; re-posts reuse the stored asset and reconcile price/description; albums
+  upload only new photos; sold items are re-listed; `#new` forces a fresh listing; admin upload
+  routes reuse matching images too; one-time backfill route fingerprints the existing catalog
 
 ---
 

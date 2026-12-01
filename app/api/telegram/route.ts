@@ -42,6 +42,19 @@ import {
 }                                               from '@/lib/cloudinary'
 import { supabaseAdmin }                        from '@/lib/supabase'
 import { sendTelegramMessage, downloadTelegramFile, productListedMessage } from '@/lib/telegram'
+import { computeFingerprint, type ImageFingerprint } from '@/lib/imageHash'
+import {
+  findImageMatch,
+  recordProductImage,
+  isMessageProcessed,
+  markMessageProcessed,
+  reconcileProduct,
+  hasForceNewFlag,
+  stripForceNewFlag,
+  isNearDuplicate,
+  type ImageMatch,
+  type CandidateInfo,
+}                                               from '@/lib/dedup'
 
 // Finalizing a straggling album photo involves a Cloudinary upload, a debounce
 // wait, and a Gemini call — comfortably under 60s but well over the 10s default.
@@ -62,6 +75,39 @@ function hasValidSecret(request: NextRequest): boolean {
     return false
   }
   return request.headers.get('x-telegram-bot-api-secret-token') === WEBHOOK_SECRET
+}
+
+type StagedFingerprint = ImageFingerprint & { telegram_file_unique_id?: string | null }
+
+async function recordStagedFingerprints(
+  productId: string,
+  urls: string[],
+  fingerprints: StagedFingerprint[]
+): Promise<void> {
+  await Promise.all(urls.map((url, index) => {
+    const fingerprint = fingerprints[index]
+    if (!fingerprint) return Promise.resolve()
+    return recordProductImage(
+      productId,
+      url,
+      { sha256: fingerprint.sha256, phash: fingerprint.phash },
+      fingerprint.telegram_file_unique_id
+    )
+  }))
+}
+
+async function repostDetails(
+  dataUri: string | null,
+  caption: string,
+  product: { name: string; price: number | null; currency: string; category: string },
+  forceVision = false
+): Promise<{ candidate: CandidateInfo; explicitEdits: Awaited<ReturnType<typeof interpretEditCommands>> }> {
+  const hasCaption = Boolean(caption.trim())
+  const explicitEdits = hasCaption ? await interpretEditCommands(caption, product) : {}
+  const candidate: CandidateInfo = dataUri && (hasCaption || forceVision)
+    ? await extractProductInfo(dataUri, caption)
+    : {}
+  return { candidate, explicitEdits }
 }
 
 export async function POST(request: NextRequest) {
@@ -184,18 +230,28 @@ export async function POST(request: NextRequest) {
     }
 
     // Telegram sends multiple sizes of the same photo — take the largest (last)
-    const fileId      = photos[photos.length - 1].file_id
-    const caption     = message.caption || ''
+    const largestPhoto = photos[photos.length - 1]
+    const fileId       = largestPhoto.file_id
+    const uniqueId     = largestPhoto.file_unique_id as string | undefined
+    const forceNew     = hasForceNewFlag(message.caption || '')
+    const caption      = stripForceNewFlag(message.caption || '')
     const mediaGroupId = message.media_group_id as string | undefined
 
+    // A re-post that was reconciled into an existing listing still needs to be
+    // deduplicated when Telegram retries the delivery.
+    const photoKey = mediaGroupId ? `tg_group_${mediaGroupId}` : messageId
+    if (photoKey && await isMessageProcessed(photoKey)) {
+      return NextResponse.json({ ok: true, duplicate: true })
+    }
+
     if (message.reply_to_message?.photo?.length) {
-      return await handleReplyPhoto({ message, chatId, fileId, caption, messageId })
+      return await handleReplyPhoto({ message, chatId, fileId, uniqueId, caption, messageId, forceNew })
     }
 
     // Multi-photo album → stage this photo and merge the whole album into one
     // product once it's the last one to arrive (see handleAlbumPhoto below).
     if (mediaGroupId) {
-      return await handleAlbumPhoto({ mediaGroupId, chatId, fileId, caption })
+      return await handleAlbumPhoto({ mediaGroupId, chatId, fileId, uniqueId, caption, forceNew })
     }
 
     // Deduplication: don't list the same message twice (e.g. Telegram retries)
@@ -212,18 +268,57 @@ export async function POST(request: NextRequest) {
     // ── Step 1: Download the photo bytes ──────────────────────────────────────
     const dataUri = await downloadTelegramFile(fileId)
 
-    // ── Step 2: Extract product details with Gemini ───────────────────────────
+    // ── Step 2: Fingerprint before uploading — a re-post must not create a new asset ──
+    const fingerprint = computeFingerprint(dataUri)
+    const match: ImageMatch | null = forceNew ? null : await findImageMatch(fingerprint, uniqueId)
+
+    if (match) {
+      const { data: existing } = await supabaseAdmin
+        .from('products')
+        .select('id, name, price, currency, category')
+        .eq('id', match.productId)
+        .maybeSingle()
+
+      if (existing) {
+        const details = await repostDetails(dataUri, caption, existing, true)
+        const result = await reconcileProduct({
+          productId: existing.id,
+          candidate: details.candidate,
+          explicitEdits: details.explicitEdits,
+          hasCaption: Boolean(caption.trim()),
+        })
+
+        if (messageId) await markMessageProcessed(messageId, existing.id, 'reconciled')
+        revalidatePath('/')
+        revalidatePath(`/product/${existing.id}`)
+
+        const symbol  = result.product?.currency === 'USD' ? '$' : '₦'
+        const changes = result.changes.map((change) =>
+          change.startsWith('price →') ? `price → ${symbol}${change.slice('price → '.length)}` : change
+        )
+        const headline = result.relisted
+          ? `♻️ Recognised an existing photo — re-listed "${result.product?.name || existing.name}"`
+          : `♻️ Recognised an existing photo — reused the image already on Cloudinary for "${result.product?.name || existing.name}"`
+        await sendTelegramMessage(
+          chatId,
+          changes.length ? `${headline}.\n\nUpdated: ${changes.join(', ')}` : `${headline}. Nothing else changed.`
+        )
+
+        return NextResponse.json({ ok: true, reconciled: true, product: existing.id })
+      }
+    }
+
+    // ── Step 3: Extract product details with Gemini ───────────────────────────
     const productInfo = await extractProductInfo(dataUri, caption)
 
-    // ── Step 3: Upload to a Cloudinary folder named after the product ─────────
-  const optimizedImageUrl = await uploadProductImage(dataUri, {
-    folder:   productAssetFolder(productInfo.name),
-    publicId: telegramAssetName(productInfo.name, messageId || fileId, 1),
-    tags:     telegramAssetTags(productInfo.name),
-  })
+    // ── Step 4: Upload to a Cloudinary folder named after the product ─────────
+    const optimizedImageUrl = await uploadProductImage(dataUri, {
+      folder:   productAssetFolder(productInfo.name),
+      publicId: telegramAssetName(productInfo.name, messageId || fileId, 1),
+      tags:     telegramAssetTags(productInfo.name),
+    })
 
-
-    // ── Step 4: Save to Supabase ───────────────────────────────────────────────
+    // ── Step 5: Save to Supabase ───────────────────────────────────────────────
     const { data: product, error } = await supabaseAdmin
       .from('products')
       .insert({
@@ -242,9 +337,11 @@ export async function POST(request: NextRequest) {
 
     if (error) throw error
 
+    await recordProductImage(product.id, optimizedImageUrl, fingerprint, uniqueId)
+
     revalidatePath('/')
 
-    // ── Step 5: Confirm in the Telegram chat ───────────────────────────────────
+    // ── Step 6: Confirm in the Telegram chat ───────────────────────────────────
     const productUrl = `${process.env.NEXT_PUBLIC_SITE_URL}/product/${product.id}`
     await sendTelegramMessage(chatId, productListedMessage(productInfo.name, productInfo.price, productUrl))
 
@@ -303,14 +400,18 @@ async function handleReplyPhoto({
   message,
   chatId,
   fileId,
+  uniqueId,
   caption,
   messageId,
+  forceNew,
 }: {
   message: any
   chatId: string
   fileId: string
+  uniqueId?: string | null
   caption: string
   messageId: string | null
+  forceNew: boolean
 }) {
   const target = await findEditTarget(message)
 
@@ -334,6 +435,9 @@ async function handleReplyPhoto({
   }
 
   const dataUri = await downloadTelegramFile(fileId)
+  const fingerprint = computeFingerprint(dataUri)
+  const match: ImageMatch | null = forceNew ? null : await findImageMatch(fingerprint, uniqueId)
+
   let edits: Awaited<ReturnType<typeof interpretEditCommands>> = {}
 
   if (caption.trim()) {
@@ -356,17 +460,23 @@ async function handleReplyPhoto({
       ? [product.image_url]
       : []
 
-  const imageUrl = await uploadProductImage(dataUri, {
-    folder: productAssetFolder(product.name),
-    publicId: telegramAssetName(
-      product.name,
-      product.wa_message_id || messageId || fileId,
-      existingUrls.length + 1
-    ),
-    tags: telegramAssetTags(product.name),
-  })
+  let allUrls = existingUrls
+  if (!match) {
+    const imageUrl = await uploadProductImage(dataUri, {
+      folder: productAssetFolder(product.name),
+      publicId: telegramAssetName(
+        product.name,
+        product.wa_message_id || messageId || fileId,
+        existingUrls.length + 1
+      ),
+      tags: telegramAssetTags(product.name),
+    })
 
-  const allUrls = await appendProductImage(product.id, imageUrl)
+    allUrls = await appendProductImage(product.id, imageUrl)
+    await recordProductImage(product.id, imageUrl, fingerprint, uniqueId)
+  }
+
+  if (messageId) await markMessageProcessed(messageId, product.id, match ? 'merged-duplicate' : 'merged')
 
   if (Object.keys(edits).length > 0) {
     const { error: editError } = await supabaseAdmin
@@ -385,10 +495,12 @@ async function handleReplyPhoto({
     return field === 'price' ? `price → ${symbol}${Number(value).toLocaleString()}` : `${field} → ${value}`
   })
 
-  const summary = `🔗 Merged your reply into "${product.name}" (${allUrls.length} photos).`
+  const summary = match
+    ? `♻️ Reply photo was already stored — reused it on "${product.name}" (${allUrls.length} photos).`
+    : `🔗 Merged your reply into "${product.name}" (${allUrls.length} photos).`
   await sendTelegramMessage(chatId, changes.length ? `${summary} ${changes.join(', ')}.` : summary)
 
-  return NextResponse.json({ ok: true, merged: true, product: product.id, edits })
+  return NextResponse.json({ ok: true, merged: true, product: product.id, edits, reused: Boolean(match) })
 }
 
 async function appendProductImage(productId: string, imageUrl: string): Promise<string[]> {
@@ -446,25 +558,27 @@ async function handleAlbumPhoto({
   mediaGroupId,
   chatId,
   fileId,
+  uniqueId,
   caption,
+  forceNew,
 }: {
   mediaGroupId: string
   chatId: string
   fileId: string
+  uniqueId?: string | null
   caption: string
+  forceNew: boolean
 }) {
   const groupKey = `tg_group_${mediaGroupId}`
 
-  // Download + upload this photo to Cloudinary now (cheap, no Gemini yet —
-  // only the album's first photo gets analyzed once the album is finalized).
-  const dataUri  = await downloadTelegramFile(fileId)
-  const imageUrl = await uploadProductImage(dataUri, {
-    folder: 'estore-products/_incoming',
-    tags: ['telegram', 'album-pending', `group-${mediaGroupId}`],
-  })
+  // Fingerprint first: a photo that already exists on Cloudinary is never
+  // uploaded a second time, it only records which product it matched.
+  const dataUri     = await downloadTelegramFile(fileId)
+  const fingerprint = computeFingerprint(dataUri)
+  const match: ImageMatch | null = forceNew ? null : await findImageMatch(fingerprint, uniqueId)
 
   // If the album was already finalized into a product (this photo arrived
-  // very late), just attach it to that product instead of dropping it.
+  // very late), attach only genuinely new photos to that product.
   const { data: existingGroup } = await supabaseAdmin
     .from('telegram_media_groups')
     .select('processed')
@@ -472,15 +586,62 @@ async function handleAlbumPhoto({
     .maybeSingle()
 
   if (existingGroup?.processed) {
-    await attachLatePhotoToProduct(groupKey, imageUrl)
+    if (match) {
+      await markMessageProcessed(groupKey, match.productId, 'late-duplicate')
+      return NextResponse.json({ ok: true, attached: true, reused: true })
+    }
+
+    const imageUrl = await uploadProductImage(dataUri, {
+      folder: 'estore-products/_incoming',
+      tags: ['telegram', 'album-pending', `group-${mediaGroupId}`],
+    })
+    await attachLatePhotoToProduct(
+      groupKey,
+      imageUrl,
+      { ...fingerprint, telegram_file_unique_id: uniqueId }
+    )
     return NextResponse.json({ ok: true, attached: true })
+  }
+
+  // Two near-identical photos in the same album: the first upload has not been
+  // fingerprinted in product_images yet, so compare against the staged list.
+  const { data: stagedGroup } = await supabaseAdmin
+    .from('telegram_media_groups')
+    .select('image_fingerprints')
+    .eq('media_group_id', mediaGroupId)
+    .maybeSingle()
+
+  if (!forceNew && isNearDuplicate(
+    fingerprint,
+    (stagedGroup?.image_fingerprints ?? []) as StagedFingerprint[],
+    uniqueId
+  )) {
+    return NextResponse.json({ ok: true, duplicate: true })
+  }
+
+  let imageUrl: string | null = null
+  let stagedFingerprint: StagedFingerprint | null = null
+
+  if (!match) {
+    imageUrl = await uploadProductImage(dataUri, {
+      folder: 'estore-products/_incoming',
+      tags: ['telegram', 'album-pending', `group-${mediaGroupId}`],
+    })
+    stagedFingerprint = { ...fingerprint, telegram_file_unique_id: uniqueId }
   }
 
   // Atomically append this photo + bump update_count — avoids a read-then-write
   // race when several album photos arrive within milliseconds of each other.
   const { data: myVersion, error: appendError } = await supabaseAdmin.rpc(
     'append_telegram_media_group',
-    { p_media_group_id: mediaGroupId, p_chat_id: chatId, p_image_url: imageUrl, p_caption: caption }
+    {
+      p_media_group_id: mediaGroupId,
+      p_chat_id: chatId,
+      p_image_url: imageUrl,
+      p_caption: caption,
+      p_matched_product_id: match?.productId ?? null,
+      p_fingerprint: stagedFingerprint,
+    }
   )
   if (appendError) throw appendError
 
@@ -511,8 +672,75 @@ async function handleAlbumPhoto({
     .maybeSingle()
   if (existingProduct) return NextResponse.json({ ok: true, duplicate: true })
 
-  const allImageUrls = claimed.image_urls as string[]
-  const groupCaption  = claimed.caption || ''
+  const allImageUrls: string[] = claimed.image_urls ?? []
+  const stagedFingerprints: StagedFingerprint[] = claimed.image_fingerprints ?? []
+  const groupCaption: string = claimed.caption || ''
+
+  if (claimed.matched_product_id) {
+    const { data: target } = await supabaseAdmin
+      .from('products')
+      .select('id, name, description, price, currency, category, image_url, image_urls')
+      .eq('id', claimed.matched_product_id)
+      .maybeSingle()
+
+    if (target) {
+      const folder = productAssetFolder(target.name)
+      const organizedUrls = await Promise.all(
+        allImageUrls.map(async (url, index) => {
+          try {
+            return await renameProductImage(
+              url,
+              folder,
+              telegramAssetName(target.name, groupKey, index + 1),
+              telegramAssetTags(target.name)
+            )
+          } catch (err) {
+            console.error('[telegram] could not move Cloudinary asset into product folder:', err)
+            return url
+          }
+        })
+      )
+
+      let allUrls = target.image_urls?.length
+        ? target.image_urls
+        : target.image_url
+          ? [target.image_url]
+          : []
+      for (const url of organizedUrls) allUrls = await appendProductImage(target.id, url)
+      await recordStagedFingerprints(target.id, organizedUrls, stagedFingerprints)
+
+      const details = await repostDetails(organizedUrls[0] ?? null, groupCaption, target, organizedUrls.length > 0)
+      const result = await reconcileProduct({
+        productId: target.id,
+        candidate: details.candidate,
+        explicitEdits: details.explicitEdits,
+        hasCaption: Boolean(groupCaption.trim()),
+      })
+
+      await markMessageProcessed(groupKey, target.id, 'album-reconciled')
+      revalidatePath('/')
+      revalidatePath(`/product/${target.id}`)
+
+      const symbol  = result.product?.currency === 'USD' ? '$' : '₦'
+      const changes = result.changes.map((change) =>
+        change.startsWith('price →') ? `price → ${symbol}${change.slice('price → '.length)}` : change
+      )
+      const headline = result.relisted
+        ? `♻️ Recognised existing photos — re-listed "${result.product?.name || target.name}"`
+        : `♻️ Recognised existing photos — reused the images already on Cloudinary for "${result.product?.name || target.name}"`
+      await sendTelegramMessage(
+        chatId,
+        changes.length ? `${headline}.\n\nUpdated: ${changes.join(', ')}` : `${headline}. Nothing else changed.`
+      )
+
+      return NextResponse.json({ ok: true, reconciled: true, product: target.id, photos: allUrls.length })
+    }
+  }
+
+  if (allImageUrls.length === 0) {
+    await sendTelegramMessage(chatId, "I couldn't find the original listing for those photos — please send them again with #new in the caption.")
+    return NextResponse.json({ ok: true, reconciled: false })
+  }
 
   // Only the first photo is analyzed by Gemini — the rest are extra photos,
   // exactly like the Admin Upload multi-image flow.
@@ -553,6 +781,8 @@ async function handleAlbumPhoto({
 
   if (error) throw error
 
+  await recordStagedFingerprints(product.id, organizedUrls, stagedFingerprints)
+
   revalidatePath('/')
   revalidatePath(`/product/${product.id}`)
 
@@ -568,7 +798,11 @@ async function handleAlbumPhoto({
 // A photo arrived after its album was already turned into a product.
 // The product may still be mid-creation (Gemini + Supabase insert), so we
 // poll briefly before giving up — avoids silently losing late-arriving photos.
-async function attachLatePhotoToProduct(groupKey: string, imageUrl: string) {
+async function attachLatePhotoToProduct(
+  groupKey: string,
+  imageUrl: string,
+  fingerprint: StagedFingerprint
+) {
   let product = null as { id: string; name: string; image_urls: string[] } | null
 
   // Poll for up to 15s — product creation (Gemini + insert) typically takes 2-5s
@@ -604,6 +838,8 @@ async function attachLatePhotoToProduct(groupKey: string, imageUrl: string) {
     .from('products')
     .update({ image_urls: [...(product.image_urls ?? []), organizedUrl] })
     .eq('id', product.id)
+
+  await recordProductImage(product.id, organizedUrl, fingerprint, fingerprint.telegram_file_unique_id)
 
   revalidatePath(`/product/${product.id}`)
 }
