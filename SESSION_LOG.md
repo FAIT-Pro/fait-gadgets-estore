@@ -1440,8 +1440,24 @@ lot of similar pictures or images."
 - `npm run lint` prompts for an ESLint config in this repo (interactive); no config was added.
   Build's own lint/type step passed.
 
-### Still required (owner / deployment)
-1. Re-run the full `schema.sql` in Supabase → SQL Editor (new tables, RPC, media-group columns).
-2. After deploy, call the backfill route with the admin cookie until it returns `done: true`.
-3. Live test: re-send a previously listed photo with a new price caption; confirm no new
-   Cloudinary asset and an updated existing listing. Test `#new` to force a fresh listing.
+### Deployment and live verification (completed 1 Dec 2026)
+1. Owner re-ran the full `schema.sql` in Supabase. `match_product_image()` was confirmed present via
+   PostgREST RPC call (`p_phash`, `p_max_distance: 8` → `200 []`); it appears under Database →
+   Functions, not Table Editor. `product_images` / `processed_messages` existed and were empty;
+   `telegram_media_groups` had the new `matched_product_id` / `image_fingerprints` columns.
+2. Committed as `0a0c657 feat: Session 16 — image deduplication` (14 files) and pushed to
+   `origin/main`; Vercel auto-deployed.
+3. First backfill attempt from the browser console returned `401 {"error":"Unauthorized"}` because
+   the snippet was run without a valid admin cookie. After logging in at the live `/admin` page in
+   the same tab/domain, it succeeded:
+   `POST /api/admin/backfill-image-hashes?offset=0&limit=50` →
+   `200 {"ok":true,"processedProducts":19,"indexed":50,"alreadyIndexed":0,"failed":1,"done":true,"nextOffset":19}`.
+   A second run returned `indexed: 0, alreadyIndexed: 50, failed: 1, done: true`, confirming the job
+   is idempotent.
+4. Supabase check after backfill: `product_images` holds 50 rows and all 50 have a `phash`.
+5. Owner live-tested re-post reconciliation, sold re-list and the `#new` escape hatch using a
+   different sequence than prescribed; all predicted results were observed — no duplicate listing
+   or upload on re-post, sold item re-listed, and a fresh listing created with `#new`.
+6. One backfill failure is a legacy image URL on the old `dfg0a7tzq` Cloudinary cloud that returns
+   404; harmless, since the other 50 images are indexed. Existing pre-Session-16 Cloudinary
+   duplicates were deliberately left in place per the owner's decision.

@@ -3,7 +3,7 @@
 This file tells Claude Code everything it needs to know about this project.
 Read this fully before making any changes.
 
-**Last verified:** 2026-11-25 (360° audit fixes + Session 12 storefront hero/contact actions + Session 13 reply-photo merge and Cloudinary tags + Session 14 full delivery policy and clearer navigation + Session 15 documentation refresh + Session 16 image deduplication; Telegram webhook authenticated, exposed secrets redacted, Vercel env vars confirmed; see `SECRET_ROTATION_CHECKLIST.md`)
+**Last verified:** 2026-12-01 (360° audit fixes + Session 12 storefront hero/contact actions + Session 13 reply-photo merge and Cloudinary tags + Session 14 full delivery policy and clearer navigation + Session 15 documentation refresh + Session 16 image deduplication, backfilled and live-tested by the owner; Telegram webhook authenticated, exposed secrets redacted, Vercel env vars confirmed; see `SECRET_ROTATION_CHECKLIST.md`)
 
 ---
 
@@ -614,6 +614,13 @@ Cloudinary duplicates are **not** deleted automatically.
 `processed_messages`, `match_product_image()`, the media-group columns and the updated
 `append_telegram_media_group()` signature), then run the backfill route.
 
+**Live verification (2026-12-01, owner):** schema and RPC confirmed present in Supabase; backfill
+reported `processedProducts: 19, indexed: 50, alreadyIndexed: 0, failed: 1, done: true`, and a
+second run reported `alreadyIndexed: 50` (idempotent). `product_images` holds 50 rows, all with a
+`phash`. Owner live-tested re-post reconciliation, sold re-list and the `#new` escape hatch using a
+different sequence than prescribed; all predicted results were observed (no duplicate listing or
+upload on re-post, re-list of sold item, fresh listing with `#new`).
+
 ---
 
 ## Known Bugs
@@ -644,6 +651,12 @@ All previously known bugs have been fixed:
 - Live secrets are still present in **git history** of this public repo. Redacted from current
   docs, but rotation is mandatory — see `SECRET_ROTATION_CHECKLIST.md`.
 - `TELEGRAM_WEBHOOK_SECRET` was added to Vercel by the owner on 24 Nov 2026 before this push.
+
+### Session 16 leftovers (optional, no action needed for the feature)
+- The single backfill failure is one legacy product image hosted on the old `dfg0a7tzq` Cloudinary
+  cloud; its URL returns 404, so it has no fingerprint. It does not affect the other 50 images.
+- Pre-existing Cloudinary duplicates from before Session 16 were deliberately left in place (owner
+  chose not to delete them). New re-posts no longer create more.
 
 ---
 

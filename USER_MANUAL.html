@@ -339,6 +339,21 @@
     then moved into the product folder once the whole album is complete.
   </div>
 
+  <p><strong>Re-posting the same photos (for example from your daily status):</strong></p>
+  <ol>
+    <li>Send the photo(s) again whenever you like — the bot recognises them by their image fingerprint.</li>
+    <li><strong>No new Cloudinary upload is made.</strong> The image already stored on Cloudinary is reused.</li>
+    <li>If you include a new price in the caption, the existing listing is updated with it. A description update happens only when you actually send a caption, so the AI's rewording alone will not churn it.</li>
+    <li>If the product had been marked SOLD, re-sending its photo puts it back on sale (re-listed) instead of creating a second listing.</li>
+    <li>For an album, only genuinely new photos are uploaded and appended; photos you already catalogued are reused.</li>
+    <li>The bot replies with <code>♻️ Recognised an existing photo …</code> so you can tell it reused the old image.</li>
+  </ol>
+
+  <div class="note">
+    <strong>Genuinely different item that happens to look similar?</strong> Put <code>#new</code> anywhere in
+    the photo caption (e.g. <code>#new price 45000</code>) to force a brand-new listing with a fresh upload.
+  </div>
+
   <div class="warn">
     <strong>If you made a mistake (wrong price, name, etc.) after sending:</strong>
     <ul>
@@ -591,6 +606,8 @@ vercel whoami                    # often wrong — known unresolved issue, ignor
   <table>
     <tr><th>I want to...</th><th>Do this</th></tr>
     <tr><td>List a new product</td><td>Send a photo (or several at once) to the Telegram bot, with a caption including the price</td></tr>
+    <tr><td>Re-post the same photo with a changed price</td><td>Just send it again with the new price in the caption — the existing listing is updated and the stored Cloudinary image is reused (no duplicate upload)</td></tr>
+    <tr><td>Force a new listing for a lookalike item</td><td>Add <code>#new</code> to the photo caption, e.g. <code>#new price 45000</code></td></tr>
     <tr><td>Fix a price/name/description I got wrong</td><td>Reply directly to that product's Telegram photo with the fix (e.g. <code>price 50000</code>), or send a NEW text message to edit your most recent listing</td></tr>
     <tr><td>Finish a listing that had no price</td><td>Reply to its original Telegram photo with <code>price 50000</code> / <code>50k</code>, or with another photo carrying that caption</td></tr>
     <tr><td>Mark something sold</td><td>Send <code>SOLD</code> to the bot</td></tr>
@@ -603,7 +620,7 @@ vercel whoami                    # often wrong — known unresolved issue, ignor
     <tr><td>Switch the site to dark mode</td><td>Tap the sun/moon icon in the header (works for you AND customers, separately)</td></tr>
   </table>
 
-  <footer>FAIT Gadgets E-Store — User Manual · Updated 2026-11-25 (Session 14 — reply-photo merge, Cloudinary tags, full delivery policy, simplified contact actions)</footer>
+  <footer>FAIT Gadgets E-Store — User Manual · Updated 2026-12-01 (Session 16 — image deduplication, re-post reconciliation, <code>#new</code> escape hatch)</footer>
 
 </div>
 </body>
